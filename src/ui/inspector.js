@@ -2,7 +2,7 @@ import { toSI, fromSI, unitLabel, parseNumber } from '../core/units.js';
 import { PIPE_SERIES, schedulesForSeries, STANDARD_DN } from '../core/pipes.js';
 import { materialOptions } from '../core/materials.js';
 import { fluidOptions, CUSTOM_FLUID_ID } from '../core/fluids.js';
-import { NODE_TYPES, LINK_KINDS, SUPPORT_TYPES, PUMP_DEFAULTS } from '../model/network.js';
+import { NODE_TYPES, LINK_KINDS, SUPPORT_TYPES, PUMP_DEFAULTS, BOILER_VARIANTS, EMITTER_VARIANTS, boilerVariantOf, emitterVariantOf, boilerEfficiencyOf } from '../model/network.js';
 import { FITTING_LIBRARY } from '../core/friction.js';
 
 const KELVIN = 273.15;
@@ -307,28 +307,37 @@ function renderLink(link, project, system, store) {
   if (link.kind === 'echangeur' || link.kind === 'chaudiere') {
     const exchanger = link.exchanger ?? {};
     const isBoiler = link.kind === 'chaudiere';
+    const variant = isBoiler ? boilerVariantOf(link) : null;
+    const efficiency = isBoiler ? boilerEfficiencyOf(link) : null;
+    const duty = Number(exchanger.duty) || 0;
+    const energyPower = isBoiler && duty > 0 && efficiency > 0 ? duty / efficiency : null;
     sections.push(`
       <section class="panel-section">
-        <h4>${isBoiler ? 'Chaudière / source de chaleur' : 'Échangeur / batterie'}</h4>
-        ${field(isBoiler ? 'Puissance de chauffe' : 'Puissance échangée', quantityInput('exchanger.duty', 'power', exchanger.duty ?? 0, system, { digits: 2 }), isBoiler ? 'Puissance apportée au fluide (positive).' : 'Positive si le fluide est réchauffé, négative s’il est refroidi.')}
+        <h4>${isBoiler ? 'Générateur de chaleur' : 'Échangeur / batterie'}</h4>
+        ${isBoiler ? field('Type de générateur', selectInput('exchanger.variant', exchanger.variant ?? 'gaz', BOILER_VARIANTS.map((entry) => ({ value: entry.value, label: entry.label })))) : ''}
+        ${field(isBoiler ? 'Puissance utile (au fluide)' : 'Puissance échangée', quantityInput('exchanger.duty', 'power', exchanger.duty ?? 0, system, { digits: 2 }), isBoiler ? 'Chaleur réellement transmise au fluide (positive).' : 'Positive si le fluide est réchauffé, négative s’il est refroidi.')}
         <div class="field-row">
           ${field('Débit nominal', quantityInput('exchanger.designFlow', 'flowVolume', exchanger.designFlow ?? 0, system, { digits: 2 }))}
           ${field('ΔP nominal', quantityInput('exchanger.designDrop', 'pressureKpa', exchanger.designDrop ?? 0, system, { digits: 1 }))}
         </div>
+        ${isBoiler ? field(variant.efficiencyLabel, numberInput('exchanger.efficiency', efficiency, { step: 0.05 }), variant.value === 'pac' ? 'COP = chaleur utile / électricité absorbée.' : 'La puissance combustible est déduite du rendement.') : ''}
+        ${energyPower !== null ? `<p class="muted small">${variant.energyLabel} : <strong>${(energyPower / 1000).toFixed(2)} kW</strong> pour ${(duty / 1000).toFixed(2)} kW utiles.</p>` : ''}
       </section>
     `);
   }
 
   if (link.kind === 'terminal') {
     const terminal = link.terminal ?? {};
+    const variant = emitterVariantOf(link);
     sections.push(`
       <section class="panel-section">
-        <h4>Terminal</h4>
+        <h4>Émetteur</h4>
+        ${field('Type d’émetteur', selectInput('terminal.variant', terminal.variant ?? 'radiateur', EMITTER_VARIANTS.map((entry) => ({ value: entry.value, label: entry.label }))), variant.regime)}
         <div class="field-row">
           ${field('Débit de conception', quantityInput('terminal.designFlow', 'flowVolume', terminal.designFlow ?? 0, system, { digits: 2 }))}
           ${field('ΔP de conception', quantityInput('terminal.designDrop', 'pressureKpa', terminal.designDrop ?? 0, system, { digits: 1 }))}
         </div>
-        ${field('Puissance', quantityInput('terminal.duty', 'power', terminal.duty ?? 0, system, { digits: 2 }), 'Négative pour un émetteur.')}
+        ${field('Puissance', quantityInput('terminal.duty', 'power', terminal.duty ?? 0, system, { digits: 2 }), 'Négative pour un émetteur. Le choix du type applique des valeurs types modifiables.')}
         ${field('Kv vanne d’équilibrage', numberInput('terminal.balancingKv', terminal.balancingKv, { step: 0.1, placeholder: 'aucune' }))}
       </section>
     `);

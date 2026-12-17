@@ -190,7 +190,31 @@ export function renderResults(store) {
       </section>`
     : '';
 
-  return hydraulicBlock + pumpBlock + stressBlock + thermalBlock;
+  const generatorsBlock =
+    summary.generators?.length > 0
+      ? `<section class="result-block">
+          <h4>Générateurs de chaleur</h4>
+          <table class="data-table">
+            <thead><tr><th>Générateur</th><th>Type</th><th>Puissance utile</th><th>Rendement / COP</th><th>Puissance absorbée</th></tr></thead>
+            <tbody>
+              ${summary.generators
+                .map(
+                  (generator) => `<tr data-select="link:${generator.id}">
+                    <td>${escapeHtml(generator.name)}</td>
+                    <td>${escapeHtml(generator.variant)}</td>
+                    <td>${formatNumber(generator.duty / 1000, 2)} kW</td>
+                    <td>${formatNumber(generator.efficiency, 2)}</td>
+                    <td>${formatNumber(generator.energyPower / 1000, 2)} kW <span class="muted">(${escapeHtml(generator.energyLabel.toLowerCase())})</span></td>
+                  </tr>`,
+                )
+                .join('')}
+            </tbody>
+          </table>
+          <p class="muted small">Puissance utile = chaleur transmise au fluide. Puissance absorbée = puissance utile / rendement (ou COP pour une PAC).</p>
+        </section>`
+      : '';
+
+  return hydraulicBlock + pumpBlock + generatorsBlock + stressBlock + thermalBlock;
 }
 
 export function renderCalculationNote(store) {
@@ -297,4 +321,59 @@ export function renderEmptyCanvasHint(store) {
       <button class="ghost-button" data-action="importPdf">Importer un PDF</button>
     </div>
   </div>`;
+}
+
+const HELP_SYMBOLS = [
+  { icon: '━', label: 'Tuyau', text: 'Canalisation. Épaisseur du trait proportionnelle au DN. Couleur : circuit départ (rouge) ou retour (bleu), réglable dans l’inspecteur.' },
+  { icon: 'Ⓟ', label: 'Pompe', text: 'Circulateur centrifuge. Défini par sa courbe H(Q) : hauteur à débit nul H₀ et débit à hauteur nulle Q₀, rendement et NPSH requis.' },
+  { icon: '♨', label: 'Générateur', text: 'Chaudière gaz, fioul, bois, électrique ou pompe à chaleur. La puissance utile chauffe le fluide ; la puissance absorbée (combustible ou électrique) se déduit du rendement ou du COP.' },
+  { icon: '▤', label: 'Émetteur', text: 'Radiateur, plancher chauffant, ventilo-convecteur ou batterie. Le type applique des valeurs types (débit, ΔP, puissance) modifiables.' },
+  { icon: '≋', label: 'Échangeur', text: 'Échangeur ou batterie froide : transmet une puissance positive ou négative au fluide, avec débit et ΔP nominaux.' },
+  { icon: '⧖', label: 'Vanne', text: 'Organe de réglage défini par son Kv (débit en m³/h sous 1 bar de ΔP) et son ouverture. Caractéristique linéaire ou égal pourcentage.' },
+  { icon: '▷', label: 'Clapet', text: 'Clapet anti-retour : ne laisse passer le fluide que dans le sens direct.' },
+  { icon: '◇', label: 'Filtre', text: 'Filtre / crépine : perte de charge singulière (coefficient K).' },
+  { icon: '◁', label: 'Réduction', text: 'Changement de diamètre : perte de charge calculée sur le rapport de sections.' },
+  { icon: '〰', label: 'Compensateur', text: 'Compensateur de dilatation : perte de charge singulière, à prévoir sur les lignes avec forte dilatation.' },
+  { icon: 'Ⓘ', label: 'Instrument', text: 'Instrument de mesure (manomètre, débitmètre…) : perte de charge singulière.' },
+  { icon: '▭', label: 'Bâche', text: 'Réservoir ouvert : impose la pression par le niveau d’eau et la pression de surface.' },
+  { icon: '◎', label: 'Source', text: 'Raccordement à un réseau : pression ou débit imposé.' },
+  { icon: '↦', label: 'Rejet', text: 'Rejet atmosphérique : écoulement libre à la pression atmosphérique.' },
+];
+
+export function renderHelp() {
+  return `
+    <section class="note-block">
+      <h4>Construire le schéma</h4>
+      <ul class="note-list">
+        <li><strong>Poser un équipement</strong> : choisissez-le dans la palette puis cliquez sur le plan. Il est posé <strong>librement</strong>, avec deux ports (petits cercles) à raccorder.</li>
+        <li><strong>Insérer sur un tuyau</strong> : avec l’outil équipement actif, cliquez <strong>sur un tuyau existant</strong> : il est coupé en deux et l’équipement s’insère dans le tronçon.</li>
+        <li><strong>Tracer un tuyau</strong> : outil <strong>Tuyau</strong>, puis cliquez-glissez d’un point à un autre. Le tracé s’accroche à l’horizontale et à la verticale, et aux ports des équipements (clic sur le corps de l’équipement = départ depuis son port le plus proche).</li>
+        <li><strong>Déplacer / orienter</strong> : outil Sélection, glisser un point. Glisser un port d’équipement l’oriente.</li>
+        <li><strong>Éditer les propriétés</strong> : cliquez un élément pour le sélectionner, puis modifiez ses champs dans l’inspecteur à gauche (DN, matériau, courbe de pompe, puissance, Kv…).</li>
+        <li><strong>Colorer le schéma</strong> : pour chaque tuyau, réglez le <strong>circuit</strong> (départ rouge / retour bleu) dans l’inspecteur.</li>
+        <li><strong>Calculer</strong> : bouton <strong>Calculer</strong> (ou Ctrl+Entrée). Les onglets Diagnostic, Résultats et Note de calcul se remplient.</li>
+      </ul>
+    </section>
+    <section class="note-block">
+      <h4>Symboles</h4>
+      <table class="data-table">
+        <thead><tr><th></th><th>Élément</th><th>Rôle et propriétés</th></tr></thead>
+        <tbody>
+          ${HELP_SYMBOLS.map(
+            (entry) => `<tr><td style="font-size:14px;text-align:center">${entry.icon}</td><td><strong>${escapeHtml(entry.label)}</strong></td><td>${escapeHtml(entry.text)}</td></tr>`,
+          ).join('')}
+        </tbody>
+      </table>
+    </section>
+    <section class="note-block">
+      <h4>Règles de calcul</h4>
+      <ul class="note-list">
+        <li><strong>Hydraulique</strong> : conservation des débits aux nœuds ; pertes de charge régulières par Darcy-Weisbach avec facteur de frottement de Churchill ; singularités par coefficients K (coudes, tés, filtres…) ; vannes par Kv ; pompes par courbe H(Q) = H₀·(1 − (Q/Q₀)²), avec lois de similitude si la vitesse varie. Le solveur Newton équilibre pressions et débits ; à défaut, un mode « débits imposés » calcule la hauteur nécessaire.</li>
+        <li><strong>Thermique</strong> : bilan enthalpique m·cp·ΔT à chaque élément ; mélange des flux aux nœuds ; déperditions des tuyaux par résistances thermiques radiales (convection interne, isolation, convection externe).</li>
+        <li><strong>Générateurs</strong> : la puissance utile est la chaleur transmise au fluide. La puissance absorbée (combustible ou électrique) = puissance utile / rendement, ou / COP pour une pompe à chaleur.</li>
+        <li><strong>Contraintes (ASME B31.3)</strong> : épaisseur minimale §304.1.2 (tm = P·Do / (2·(S·E·W + P·y)) + corrosion, tolérance de laminage 12,5 %) ; contrainte longitudinale durable (équation 23a) ; contrainte de dilatation (équation 23b) avec facteurs d’intensification des coudes et tés. Analyse de flexibilité par éléments finis de poutre 3D (6 degrés de liberté par nœud) sous poids, dilatation et pression.</li>
+        <li><strong>Limites</strong> : régimes permanents uniquement ; pas de coup de bélier, de sismique ni de vent ; les matériaux « informatifs » (cuivre, PER, PE) sont hors domaine ASME B31.3. Pour les lignes critiques (vapeur, grands diamètres, hautes températures), faites valider par une analyse de flexibilité complète.</li>
+      </ul>
+    </section>
+  `;
 }

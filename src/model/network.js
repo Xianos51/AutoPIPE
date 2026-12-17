@@ -17,8 +17,8 @@ export const LINK_KINDS = [
   { value: 'vanne', label: 'Vanne', hydraulic: 'valve', thermal: 'none', stress: false, color: '#b45309' },
   { value: 'clapet', label: 'Clapet anti-retour', hydraulic: 'check', thermal: 'none', stress: false, color: '#7c3aed' },
   { value: 'echangeur', label: 'Échangeur / batterie', hydraulic: 'resistance', thermal: 'exchanger', stress: false, color: '#be123c' },
-  { value: 'terminal', label: 'Terminal (radiateur, ventilo-convecteur)', hydraulic: 'terminal', thermal: 'terminal', stress: false, color: '#c2410c' },
-  { value: 'chaudiere', label: 'Chaudière / source de chaleur', hydraulic: 'resistance', thermal: 'exchanger', stress: false, color: '#b91c1c' },
+  { value: 'terminal', label: 'Émetteur (radiateur, plancher chauffant…)', hydraulic: 'terminal', thermal: 'terminal', stress: false, color: '#c2410c' },
+  { value: 'chaudiere', label: 'Générateur de chaleur (chaudière, PAC)', hydraulic: 'resistance', thermal: 'exchanger', stress: false, color: '#b91c1c' },
   { value: 'filtre', label: 'Filtre / crépine', hydraulic: 'resistance', thermal: 'none', stress: false, color: '#475569' },
   { value: 'reduction', label: 'Réduction', hydraulic: 'resistance', thermal: 'none', stress: false, color: '#64748b' },
   { value: 'compensateur', label: 'Compensateur', hydraulic: 'resistance', thermal: 'none', stress: false, color: '#0891b2' },
@@ -41,6 +41,36 @@ export const PUMP_DEFAULTS = {
   npshRequired: 2.5,
   speedRatio: 1,
 };
+
+export const BOILER_VARIANTS = [
+  { value: 'gaz', label: 'Chaudière gaz', efficiency: 0.92, efficiencyLabel: 'Rendement (PCI)', energyLabel: 'Puissance combustible' },
+  { value: 'fioul', label: 'Chaudière fioul', efficiency: 0.88, efficiencyLabel: 'Rendement (PCI)', energyLabel: 'Puissance combustible' },
+  { value: 'bois', label: 'Chaudière bois', efficiency: 0.8, efficiencyLabel: 'Rendement', energyLabel: 'Puissance combustible' },
+  { value: 'electrique', label: 'Chaudière électrique', efficiency: 0.99, efficiencyLabel: 'Rendement', energyLabel: 'Puissance électrique' },
+  { value: 'pac', label: 'Pompe à chaleur', efficiency: 3.2, efficiencyLabel: 'COP', energyLabel: 'Puissance électrique absorbée' },
+];
+
+export const EMITTER_VARIANTS = [
+  { value: 'radiateur', label: 'Radiateur', designFlow: 0.6, designDrop: 3000, duty: -5000, regime: 'Régime type 75/65 °C' },
+  { value: 'plancher-chauffant', label: 'Plancher chauffant', designFlow: 1.5, designDrop: 8000, duty: -3000, regime: 'Basse température, régime type 35/30 °C' },
+  { value: 'ventilo-convecteur', label: 'Ventilo-convecteur', designFlow: 0.8, designDrop: 15000, duty: -4000, regime: 'Régime type 45/40 °C' },
+  { value: 'batterie', label: 'Batterie / CTA', designFlow: 2, designDrop: 12000, duty: -10000, regime: 'Selon batterie' },
+];
+
+export function boilerVariantOf(link) {
+  const id = link?.exchanger?.variant ?? 'gaz';
+  return BOILER_VARIANTS.find((variant) => variant.value === id) ?? BOILER_VARIANTS[0];
+}
+
+export function emitterVariantOf(link) {
+  const id = link?.terminal?.variant ?? 'radiateur';
+  return EMITTER_VARIANTS.find((variant) => variant.value === id) ?? EMITTER_VARIANTS[0];
+}
+
+export function boilerEfficiencyOf(link) {
+  const value = Number(link?.exchanger?.efficiency);
+  return Number.isFinite(value) && value > 0 ? value : boilerVariantOf(link).efficiency;
+}
 
 export function createId(prefix, existing = []) {
   const taken = new Set(existing);
@@ -138,13 +168,13 @@ export function createLink(overrides = {}) {
     base.valve = overrides.valve ?? { kv: 40, opening: 100, characteristic: 'lineaire' };
   }
   if (kind === 'terminal') {
-    base.terminal = overrides.terminal ?? { designFlow: 1, designDrop: 5000, duty: -5000, balancingKv: null };
+    base.terminal = overrides.terminal ?? { designFlow: 1, designDrop: 5000, duty: -5000, balancingKv: null, variant: 'radiateur' };
   }
   if (kind === 'echangeur') {
     base.exchanger = overrides.exchanger ?? { duty: 0, designFlow: 2, designDrop: 20000, effectiveness: null, secondaryTemperature: null };
   }
   if (kind === 'chaudiere') {
-    base.exchanger = overrides.exchanger ?? { duty: 24000, designFlow: 2, designDrop: 8000, effectiveness: null, secondaryTemperature: null };
+    base.exchanger = overrides.exchanger ?? { duty: 24000, designFlow: 2, designDrop: 8000, effectiveness: null, secondaryTemperature: null, variant: 'gaz' };
   }
   if (kind === 'filtre' || kind === 'instrument' || kind === 'reduction' || kind === 'compensateur' || kind === 'vanne-regulatrice') {
     base.loss = overrides.loss ?? { k: 2.5, designFlow: 2, designDrop: null };
@@ -473,7 +503,7 @@ export function createDemoProject() {
     name: 'Chaudière 45 kW',
     from: departChaudiere.id,
     to: sortieChaudiere.id,
-    exchanger: { duty: 45000, designFlow: 2.0, designDrop: 6000 },
+    exchanger: { duty: 45000, designFlow: 2.0, designDrop: 6000, variant: 'gaz' },
   });
   pipe(sortieChaudiere, tee1, 50, { fittings: [{ id: 'coude-90-long', count: 2 }], circuit: 'depart' });
   pipe(tee1, tee2, 40, { fittings: [{ id: 'te-direct', count: 1 }], circuit: 'depart' });
@@ -490,7 +520,7 @@ export function createDemoProject() {
       from: radTop.id,
       to: radBottom.id,
       dn: 20,
-      terminal: { designFlow: 0.6, designDrop: 3000, duty: -15000, balancingKv: null },
+      terminal: { designFlow: 0.6, designDrop: 3000, duty: -15000, balancingKv: null, variant: 'radiateur' },
       fittings: [{ id: 'vanne-sphere', count: 2 }],
     });
     pipe(radBottom, retours[index], 20, { circuit: 'retour' });
