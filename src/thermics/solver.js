@@ -1,3 +1,5 @@
+import { linkDimensions } from '../hydraulics/elements.js';
+
 const KELVIN = 273.15;
 const INSIDE_CONVECTION = 350;
 const OUTSIDE_CONVECTION = 9;
@@ -81,11 +83,10 @@ export function solveThermal(project, hydraulic, options = {}) {
       let heatLoss = 0;
 
       if (link.kind === 'tuyau') {
-        const dimensions = { inner: result.diameter, outer: result.diameter };
-        const outerDiameter = Math.max(result.diameter, project.links.length ? dimensions.outer : result.diameter);
+        const dims = linkDimensions(link);
         const coefficient = pipeHeatLossCoefficient(
           link,
-          { inner: result.diameter, outer: result.diameter },
+          { inner: dims.inner, outer: dims.outer },
           properties,
           settings.ambientTemperature,
         );

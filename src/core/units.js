@@ -14,12 +14,12 @@ export const UNIT_SYSTEMS = ['SI', 'US'];
 
 export const QUANTITIES = {
   length: {
-    si: { label: 'm', ...LENGTH_FT },
-    us: { label: 'ft', ...linearFactor(1 / 0.3048) },
+    si: { label: 'm', ...linearFactor(1) },
+    us: { label: 'ft', ...LENGTH_FT },
   },
   elevation: {
-    si: { label: 'm', ...LENGTH_FT },
-    us: { label: 'ft', ...linearFactor(1 / 0.3048) },
+    si: { label: 'm', ...linearFactor(1) },
+    us: { label: 'ft', ...LENGTH_FT },
   },
   smallLength: {
     si: { label: 'mm', ...linearFactor(0.001) },
@@ -107,11 +107,9 @@ export const QUANTITIES = {
   },
   kv: {
     si: { label: 'Kv (m³/h)', ...linearFactor(1) },
-    us: { label: 'Cv (US gpm)', ...linearFactor(1) },
+    us: { label: 'Cv (US gpm)', toSI: (v) => v / 1.156, fromSI: (v) => v * 1.156 },
   },
 };
-
-export const LENGTH_SCALE = 1000;
 
 export function unitLabel(quantity, system = 'SI') {
   const entry = QUANTITIES[quantity];

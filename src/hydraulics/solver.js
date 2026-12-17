@@ -44,15 +44,6 @@ export function injectionOf(node) {
   return Number.isFinite(value) ? value : 0;
 }
 
-function sourceHeadOf(element) {
-  return element.pump?.shutoffPa && element.pump.mode !== 'debit' ? element.pump.shutoffPa : 0;
-}
-
-function tangentResistance(element, quadraticResistance, flow, referenceFlow) {
-  const magnitude = Math.max(Math.abs(flow), referenceFlow * 0.05, 1e-9);
-  return Math.max(2 * quadraticResistance * magnitude, 1e-12);
-}
-
 export function solveHydraulics(project, options = {}) {
   const curveSolve = runHydraulicSolve(project, { ...options, pumpMode: 'courbe' });
   if (curveSolve.converged) return curveSolve;
@@ -261,77 +252,6 @@ export function runHydraulicSolve(project, options = {}) {
     pressures: Array.from(pressures),
     residual: norm,
   };
-}
-
-function newtonPolish(project, elements, pressures, unknownIndex, injections, tolerance, options) {
-  const unknownCount = unknownIndex.size;
-  if (unknownCount === 0) return null;
-  const residual = new Float64Array(unknownCount);
-  const jacobian = Array.from({ length: unknownCount }, () => new Float64Array(unknownCount));
-
-  const evaluate = () => {
-    residual.fill(0);
-    for (const element of elements) {
-      const driving = pressures[element.from] - pressures[element.to] + element.elevationTerm;
-      const { q } = element.flow(driving);
-      const a = unknownIndex.get(element.from);
-      const b = unknownIndex.get(element.to);
-      if (a !== undefined) residual[a] += q;
-      if (b !== undefined) residual[b] -= q;
-    }
-    for (const [nodeIdx, unknown] of unknownIndex) residual[unknown] -= injections[nodeIdx];
-    return maxAbs(residual);
-  };
-
-  let norm = evaluate();
-  const maxStep = 2e5;
-  for (let iteration = 0; iteration < 12; iteration += 1) {
-    if (norm < tolerance) break;
-    for (const row of jacobian) row.fill(0);
-    for (const element of elements) {
-      const driving = pressures[element.from] - pressures[element.to] + element.elevationTerm;
-      const { dq } = element.flow(driving);
-      const g = Number.isFinite(dq) ? dq : 0;
-      const a = unknownIndex.get(element.from);
-      const b = unknownIndex.get(element.to);
-      if (a !== undefined) jacobian[a][a] += g;
-      if (b !== undefined) jacobian[b][b] += g;
-      if (a !== undefined && b !== undefined) {
-        jacobian[a][b] -= g;
-        jacobian[b][a] -= g;
-      }
-    }
-    let scale = 0;
-    for (let i = 0; i < unknownCount; i += 1) scale = Math.max(scale, Math.abs(jacobian[i][i]));
-    for (let i = 0; i < unknownCount; i += 1) jacobian[i][i] += Math.max(scale * 1e-9, 1e-14);
-
-    let step = solveLinearSystem(jacobian, Array.from(residual, (value) => -value));
-    if (!step) break;
-    let magnitude = 0;
-    for (const value of step) magnitude = Math.max(magnitude, Math.abs(value));
-    if (magnitude > maxStep) step = Float64Array.from(step, (value) => (value * maxStep) / magnitude);
-
-    const previous = Float64Array.from(pressures);
-    let relax = 1;
-    let improved = false;
-    for (let attempt = 0; attempt < 10; attempt += 1) {
-      for (const [nodeIdx, unknown] of unknownIndex) pressures[nodeIdx] = previous[nodeIdx] + relax * step[unknown];
-      const candidate = evaluate();
-      if (candidate < norm) {
-        norm = candidate;
-        improved = true;
-        break;
-      }
-      relax *= 0.4;
-    }
-    if (!improved) {
-      pressures.set(previous);
-      evaluate();
-      break;
-    }
-  }
-  if (options.trace) options.trace.push({ iteration: -1, norm, phase: 'newton' });
-  return norm;
 }
 
 function finalize(project, nodes, nodeIndex, elements, pressures, injections, fixedPressure, propertyAt, iterations, warnings, converged) {

@@ -34,7 +34,7 @@ export function nodeAngle(project, nodeId) {
       const a = directions[i];
       const b = directions[j];
       const cosine = Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2]));
-      const angle = (Math.acos(cosine - (links.length === 2 ? 0 : 0)) * 180) / Math.PI;
+      const angle = (Math.acos(cosine) * 180) / Math.PI;
       const deviation = links.length === 2 ? Math.abs(180 - angle) : Math.min(Math.abs(90 - angle), angle);
       maxAngle = Math.max(maxAngle, deviation);
     }

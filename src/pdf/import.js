@@ -58,29 +58,6 @@ function prepareDisplayPaths(paths, pointToMeter) {
   return { paths: kept, dropped: candidates.length - kept.length };
 }
 
-function boundsOf(paths, texts) {
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  for (const path of paths) {
-    for (const command of path.commands) {
-      minX = Math.min(minX, command.x);
-      maxX = Math.max(maxX, command.x);
-      minY = Math.min(minY, command.y);
-      maxY = Math.max(maxY, command.y);
-    }
-  }
-  for (const text of texts) {
-    minX = Math.min(minX, text.x);
-    maxX = Math.max(maxX, text.x);
-    minY = Math.min(minY, text.y);
-    maxY = Math.max(maxY, text.y);
-  }
-  if (!Number.isFinite(minX)) return { minX: 0, minY: 0, maxX: 1, maxY: 1 };
-  return { minX, minY, maxX, maxY };
-}
-
 function boundsOfPoints(paths, texts) {
   let minX = Infinity;
   let minY = Infinity;
@@ -162,7 +139,7 @@ export async function importPdfFile(file, store, options = {}) {
     value: text.value,
     rotation: text.rotation,
   }));
-  const bounds = boundsOf(display.paths, texts);
+  const bounds = boundsOfPoints(display.paths, texts);
   const offsetX = -bounds.minX;
   const offsetY = -bounds.minY;
 
