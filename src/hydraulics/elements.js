@@ -1,4 +1,4 @@
-import { churchillFrictionFactor, reducerLoss } from '../core/friction.js';
+import { churchillFrictionFactor, reducerLoss, fittingById } from '../core/friction.js';
 import { pipeDimensions } from '../core/pipes.js';
 import { getMaterial } from '../core/materials.js';
 
@@ -45,16 +45,10 @@ export function linkDimensions(link) {
 function fittingLossSum(link) {
   let total = 0;
   for (const entry of link.fittings ?? []) {
-    const definition = fittingLossFor(entry.id);
+    const definition = fittingById(entry.id);
     if (definition) total += definition.k * (entry.count ?? 1);
   }
   return total + (link.extraK ?? 0);
-}
-
-import { fittingById } from '../core/friction.js';
-
-function fittingLossFor(id) {
-  return fittingById(id);
 }
 
 function reductionLossFor(link, project) {

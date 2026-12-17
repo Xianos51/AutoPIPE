@@ -25,6 +25,20 @@ test('conversions d’unités aller-retour', () => {
   }
 });
 
+test('les longueurs SI sont identiques et les conversions US sont correctes', () => {
+  assert.equal(toSI('length', 12.5, 'SI'), 12.5);
+  assert.equal(fromSI('length', 12.5, 'SI'), 12.5);
+  assert.ok(Math.abs(toSI('length', 1, 'US') - 0.3048) < 1e-12, '1 ft = 0.3048 m');
+  assert.ok(Math.abs(fromSI('length', 1, 'US') - 3.280839895) < 1e-6, '1 m = 3.2808 ft');
+  assert.equal(toSI('elevation', 100, 'SI'), 100);
+  assert.ok(Math.abs(toSI('elevation', 1, 'US') - 0.3048) < 1e-12);
+});
+
+test('la conversion Kv/Cv utilise le facteur 1.156', () => {
+  assert.ok(Math.abs(toSI('kv', 1.156, 'US') - 1) < 1e-9, '1.156 Cv = 1 Kv');
+  assert.ok(Math.abs(fromSI('kv', 1, 'US') - 1.156) < 1e-9, '1 Kv = 1.156 Cv');
+});
+
 test('les températures utilisent un décalage et non un facteur', () => {
   assert.equal(toSI('temperature', 0, 'SI'), 273.15);
   assert.equal(toSI('temperature', 100, 'SI'), 373.15);
