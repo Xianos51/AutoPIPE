@@ -82,17 +82,24 @@ export function createInspector(container, store, actions) {
       actions.setPath(path, target.checked);
       return;
     }
-    const value = readValue(target);
     if (target.value === '') {
       actions.setPath(path, null);
       return;
     }
-    if (value === null) return;
-    actions.setPath(path, value);
+    if (target.type === 'text' || target.tagName === 'TEXTAREA') {
+      actions.setPath(path, target.value);
+      return;
+    }
+    const value = readValue(target);
+    if (value !== null) {
+      actions.setPath(path, value);
+      return;
+    }
+    if (target.tagName === 'SELECT') actions.setPath(path, target.value);
   };
 
   container.addEventListener('input', (event) => {
-    if (event.target.matches('input[type="number"], input[type="text"], select')) {
+    if (event.target.matches('input[type="number"], input[type="text"], textarea, select')) {
       if (event.type === 'input' && event.target.tagName === 'SELECT') return;
       onInput(event);
     }
@@ -190,6 +197,15 @@ function renderLink(link, project, system, store) {
           ${field('DN', selectInput('dn', link.dn, STANDARD_DN.map((value) => ({ value, label: `DN${value}` }))))}
           ${field('Gamme', selectInput('series', link.series, seriesOptions))}
         </div>
+        ${field(
+          'Circuit (code couleur)',
+          selectInput('circuit', link.circuit ?? '', [
+            { value: '', label: '—' },
+            { value: 'depart', label: 'Départ (rouge)' },
+            { value: 'retour', label: 'Retour (bleu)' },
+          ]),
+          'Code couleur du schéma de principe : départ en rouge, retour en bleu.',
+        )}
         <div class="field-row">
           ${field('Épaisseur', selectInput('schedule', link.schedule, schedules))}
           ${field('Matériau', selectInput('materialId', link.materialId ?? '', [{ value: '', label: 'Par défaut' }, ...materialOptions()]))}

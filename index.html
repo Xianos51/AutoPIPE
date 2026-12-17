@@ -57,8 +57,9 @@
             <div class="palette" id="palette"></div>
             <p class="palette-hint">
               Choisissez un élément puis <strong>cliquez sur le plan</strong> pour le poser librement, ou <strong>sur une
-              canalisation</strong> pour l’insérer dedans : le tuyau est alors coupé en deux. Tracez ensuite les tuyaux avec
-              l’outil <strong>Tuyau</strong> ; ils s’accrochent aux éléments.
+              canalisation</strong> pour l’insérer dedans : le tuyau est alors coupé en deux. Tracez les tuyaux avec
+              l’outil <strong>Tuyau</strong> : le tracé s’accroche à l’horizontale et à la verticale. Dans l’inspecteur,
+              réglez le <strong>circuit</strong> de chaque tuyau (départ rouge / retour bleu) pour le code couleur du schéma.
             </p>
           </section>
           <section class="panel panel-scroll">
@@ -66,7 +67,7 @@
             <label class="field">
               <span class="field-label">Coloration</span>
               <select id="color-mode">
-                <option value="aucun">Standard</option>
+                <option value="aucun">Schéma CVC (départ/retour)</option>
                 <option value="status">Conformité B31.3</option>
                 <option value="vitesse">Vitesse</option>
                 <option value="pression">Pression</option>
