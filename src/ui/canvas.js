@@ -1,0 +1,811 @@
+const GRID_MINOR = 0.5;
+const NODE_RADIUS = 6;
+const HIT_RADIUS = 11;
+
+const KIND_COLORS = {
+  tuyau: '#2563eb',
+  pompe: '#0f766e',
+  vanne: '#b45309',
+  clapet: '#7c3aed',
+  echangeur: '#be123c',
+  terminal: '#c2410c',
+  filtre: '#475569',
+  reduction: '#64748b',
+  compensateur: '#0891b2',
+  instrument: '#334155',
+};
+
+export function createCanvasView(container, store, actions) {
+  const canvas = document.createElement('canvas');
+  canvas.className = 'schematic-canvas';
+  canvas.tabIndex = 0;
+  container.appendChild(canvas);
+  const context = canvas.getContext('2d');
+  let width = 0;
+  let height = 0;
+  let dragging = null;
+  let panning = null;
+  let ghost = null;
+  let hoverNode = null;
+  let spaceDown = false;
+
+  const resize = () => {
+    const rect = container.getBoundingClientRect();
+    const ratio = window.devicePixelRatio || 1;
+    width = rect.width;
+    height = rect.height;
+    canvas.width = Math.max(1, Math.floor(width * ratio));
+    canvas.height = Math.max(1, Math.floor(height * ratio));
+    canvas.style.width = `${width}px`;
+    canvas.style.height = `${height}px`;
+    context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    draw();
+  };
+
+  const observer = new ResizeObserver(resize);
+  observer.observe(container);
+
+  const toScreen = (x, y) => ({
+    x: x * store.view.scale + store.view.offsetX,
+    y: y * store.view.scale + store.view.offsetY,
+  });
+
+  const toWorld = (screenX, screenY) => ({
+    x: (screenX - store.view.offsetX) / store.view.scale,
+    y: (screenY - store.view.offsetY) / store.view.scale,
+  });
+
+  const pointerPosition = (event) => {
+    const rect = canvas.getBoundingClientRect();
+    return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+  };
+
+  const hitNode = (screen) => {
+    let best = null;
+    let bestDistance = HIT_RADIUS;
+    for (const node of store.project.nodes) {
+      const point = toScreen(node.x, node.y);
+      const distance = Math.hypot(point.x - screen.x, point.y - screen.y);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = node;
+      }
+    }
+    return best;
+  };
+
+  const hitLink = (screen) => {
+    let best = null;
+    let bestDistance = 9;
+    const nodes = new Map(store.project.nodes.map((node) => [node.id, node]));
+    for (const link of store.project.links) {
+      const from = nodes.get(link.from);
+      const to = nodes.get(link.to);
+      if (!from || !to) continue;
+      const a = toScreen(from.x, from.y);
+      const b = toScreen(to.x, to.y);
+      const distance = distanceToSegment(screen, a, b);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = link;
+      }
+    }
+    return best;
+  };
+
+  const snap = (value) => Math.round(value / GRID_MINOR) * GRID_MINOR;
+
+  const selectAt = (event) => {
+    const screen = pointerPosition(event);
+    const node = hitNode(screen);
+    if (node) {
+      store.select({ type: 'node', id: node.id });
+      return { node };
+    }
+    const link = hitLink(screen);
+    if (link) {
+      store.select({ type: 'link', id: link.id });
+      return { link };
+    }
+    store.select(null);
+    return {};
+  };
+
+  const onPointerDown = (event) => {
+    canvas.focus();
+    const screen = pointerPosition(event);
+    const world = toWorld(screen.x, screen.y);
+
+    if (event.button === 1 || spaceDown) {
+      panning = { start: screen, offset: { ...store.view } };
+      canvas.setPointerCapture(event.pointerId);
+      return;
+    }
+
+    if (store.mode === 'support') {
+      const link = hitLink(screen);
+      if (link) {
+        actions.addSupport(link.id, world, store.activeTool ?? 'patin');
+      }
+      return;
+    }
+
+    if (store.mode === 'node') {
+      const node = actions.addNode(snap(world.x), snap(world.y));
+      store.select({ type: 'node', id: node.id });
+      return;
+    }
+
+    if (store.mode === 'select') {
+      const node = hitNode(screen);
+      if (node) {
+        store.select({ type: 'node', id: node.id });
+        actions.beginNodeMove?.();
+        dragging = { node, start: world, original: { x: node.x, y: node.y }, moved: false };
+        canvas.setPointerCapture(event.pointerId);
+        return;
+      }
+      const link = hitLink(screen);
+      if (link) {
+        store.select({ type: 'link', id: link.id });
+        return;
+      }
+      store.select(null);
+      return;
+    }
+
+    const node = hitNode(screen);
+    const startNode = node ?? actions.addNode(snap(world.x), snap(world.y));
+    ghost = { fromId: startNode.id, x: world.x, y: world.y, kind: store.mode === 'pipe' ? 'tuyau' : store.activeTool };
+    canvas.setPointerCapture(event.pointerId);
+    store.notify();
+  };
+
+  const onPointerMove = (event) => {
+    const screen = pointerPosition(event);
+    const world = toWorld(screen.x, screen.y);
+
+    if (panning) {
+      store.view.offsetX = panning.offset.offsetX + (screen.x - panning.start.x);
+      store.view.offsetY = panning.offset.offsetY + (screen.y - panning.start.y);
+      draw();
+      return;
+    }
+    if (dragging) {
+      const dx = world.x - dragging.start.x;
+      const dy = world.y - dragging.start.y;
+      if (Math.abs(dx) > 0.01 || Math.abs(dy) > 0.01) dragging.moved = true;
+      dragging.node.x = snap(dragging.original.x + dx);
+      dragging.node.y = snap(dragging.original.y + dy);
+      draw();
+      return;
+    }
+    if (ghost) {
+      ghost.x = world.x;
+      ghost.y = world.y;
+      hoverNode = hitNode(screen);
+      draw();
+      return;
+    }
+    const previous = hoverNode;
+    hoverNode = hitNode(screen);
+    if (previous !== hoverNode) draw();
+  };
+
+  const finishLink = (event) => {
+    if (!ghost) return;
+    const screen = pointerPosition(event);
+    const world = toWorld(screen.x, screen.y);
+    const target = hitNode(screen);
+    let targetId = target?.id ?? null;
+    if (!targetId) {
+      const created = actions.addNode(snap(world.x), snap(world.y));
+      targetId = created.id;
+    }
+    const fromId = ghost.fromId;
+    const kind = ghost.kind ?? 'tuyau';
+    ghost = null;
+    hoverNode = null;
+    if (fromId !== targetId) {
+      actions.addLink(fromId, targetId, kind);
+    } else {
+      store.notify();
+    }
+  };
+
+  const onPointerUp = (event) => {
+    if (panning) {
+      panning = null;
+      return;
+    }
+    if (dragging) {
+      if (dragging.moved) {
+        actions.commitNodeMove();
+      }
+      dragging = null;
+      draw();
+      return;
+    }
+    if (ghost) {
+      finishLink(event);
+    }
+  };
+
+  const onWheel = (event) => {
+    event.preventDefault();
+    const screen = pointerPosition(event);
+    const world = toWorld(screen.x, screen.y);
+    const factor = event.deltaY < 0 ? 1.12 : 1 / 1.12;
+    const nextScale = Math.min(400, Math.max(4, store.view.scale * factor));
+    store.view.scale = nextScale;
+    store.view.offsetX = screen.x - world.x * nextScale;
+    store.view.offsetY = screen.y - world.y * nextScale;
+    draw();
+  };
+
+  const onKeyDown = (event) => {
+    if (event.code === 'Space') spaceDown = true;
+    if (event.key === 'Escape') {
+      ghost = null;
+      store.setMode('select');
+    }
+    if (event.key === 'Delete' || event.key === 'Backspace') {
+      if (store.selection) {
+        event.preventDefault();
+        actions.deleteSelection();
+      }
+    }
+  };
+
+  const onKeyUp = (event) => {
+    if (event.code === 'Space') spaceDown = false;
+  };
+
+  canvas.addEventListener('pointerdown', onPointerDown);
+  canvas.addEventListener('pointermove', onPointerMove);
+  canvas.addEventListener('pointerup', onPointerUp);
+  canvas.addEventListener('pointercancel', () => {
+    panning = null;
+    dragging = null;
+    ghost = null;
+    draw();
+  });
+  canvas.addEventListener('wheel', onWheel, { passive: false });
+  canvas.addEventListener('keydown', onKeyDown);
+  canvas.addEventListener('keyup', onKeyUp);
+  canvas.addEventListener('contextmenu', (event) => event.preventDefault());
+
+  function distanceToSegment(point, a, b) {
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const lengthSquared = dx * dx + dy * dy;
+    if (lengthSquared < 1e-6) return Math.hypot(point.x - a.x, point.y - a.y);
+    let t = ((point.x - a.x) * dx + (point.y - a.y) * dy) / lengthSquared;
+    t = Math.max(0, Math.min(1, t));
+    return Math.hypot(point.x - (a.x + t * dx), point.y - (a.y + t * dy));
+  }
+
+  function resolvedColor(link) {
+    const results = store.results;
+    const mode = store.colorMode ?? 'aucun';
+    if (!results || mode === 'aucun') return KIND_COLORS[link.kind] ?? '#2563eb';
+    if (mode === 'status') {
+      if (link.kind !== 'tuyau') return KIND_COLORS[link.kind];
+      const pipe = results.stress?.pipes?.find((entry) => entry.linkId === link.id);
+      if (!pipe) return '#94a3b8';
+      return pipe.status === 'fail' ? '#dc2626' : pipe.status === 'warn' ? '#f59e0b' : '#16a34a';
+    }
+    const result = results.hydraulic?.links?.get(link.id);
+    if (!result) return '#cbd5e1';
+    if (mode === 'vitesse') return scaleColor(result.velocity, 0, 3, ['#38bdf8', '#22c55e', '#eab308', '#dc2626']);
+    if (mode === 'pression') {
+      const node = results.hydraulic.nodes.get(link.from);
+      return node ? scaleColor(node.pressureGauge, 0, 4e5, ['#38bdf8', '#22c55e', '#eab308', '#dc2626']) : '#cbd5e1';
+    }
+    if (mode === 'temperature') {
+      const thermal = results.thermal?.links?.get(link.id);
+      const value = thermal?.upstreamTemperature ?? 293;
+      return scaleColor(value - 273.15, 10, 90, ['#2563eb', '#22d3ee', '#f59e0b', '#dc2626']);
+    }
+    if (mode === 'perte') return scaleColor(Math.abs(result.pressureDrop), 0, 30000, ['#a3e635', '#facc15', '#f97316', '#dc2626']);
+    return KIND_COLORS[link.kind] ?? '#2563eb';
+  }
+
+  function scaleColor(value, min, max, palette) {
+    const ratio = Math.max(0, Math.min(1, (value - min) / (max - min || 1)));
+    const index = Math.min(palette.length - 1, Math.floor(ratio * palette.length));
+    return palette[index];
+  }
+
+  function drawGrid() {
+    const { scale, offsetX, offsetY } = store.view;
+    const step = scale < 14 ? 2 : scale < 30 ? 1 : GRID_MINOR;
+    const pixels = step * scale;
+    context.save();
+    context.fillStyle = '#f8fafc';
+    context.fillRect(0, 0, width, height);
+
+    if (pixels > 6) {
+      context.strokeStyle = '#e2e8f0';
+      context.lineWidth = 1;
+      context.beginPath();
+      const startX = offsetX % pixels;
+      for (let x = startX; x < width; x += pixels) {
+        context.moveTo(Math.round(x) + 0.5, 0);
+        context.lineTo(Math.round(x) + 0.5, height);
+      }
+      const startY = offsetY % pixels;
+      for (let y = startY; y < height; y += pixels) {
+        context.moveTo(0, Math.round(y) + 0.5);
+        context.lineTo(width, Math.round(y) + 0.5);
+      }
+      context.stroke();
+    }
+
+    const majorPixels = 5 * scale;
+    if (majorPixels > 24) {
+      context.strokeStyle = '#cbd5e1';
+      context.beginPath();
+      const startX = offsetX % majorPixels;
+      for (let x = startX; x < width; x += majorPixels) {
+        context.moveTo(Math.round(x) + 0.5, 0);
+        context.lineTo(Math.round(x) + 0.5, height);
+      }
+      const startY = offsetY % majorPixels;
+      for (let y = startY; y < height; y += majorPixels) {
+        context.moveTo(0, Math.round(y) + 0.5);
+        context.lineTo(width, Math.round(y) + 0.5);
+      }
+      context.stroke();
+    }
+    context.restore();
+  }
+
+  function drawUnderlay() {
+    const trace = store.pdfTrace;
+    if (!trace || !trace.paths) return;
+    context.save();
+    context.lineWidth = Math.max(0.6, store.view.scale / 160);
+    for (const path of trace.paths) {
+      context.beginPath();
+      context.strokeStyle = path.stroke ? 'rgba(100,116,139,0.55)' : 'rgba(148,163,184,0.4)';
+      path.commands.forEach((command, index) => {
+        const point = toScreen(command.x, -command.y);
+        if (index === 0 || command.move) context.moveTo(point.x, point.y);
+        else context.lineTo(point.x, point.y);
+      });
+      context.stroke();
+    }
+    if (trace.texts) {
+      context.fillStyle = 'rgba(51,65,85,0.5)';
+      const size = Math.max(6, Math.min(16, store.view.scale * 0.22));
+      context.font = `${size}px "Inter", system-ui, sans-serif`;
+      for (const text of trace.texts) {
+        const point = toScreen(text.x, -text.y);
+        context.save();
+        context.translate(point.x, point.y);
+        if (text.rotation) context.rotate(-text.rotation);
+        context.fillText(text.value, 0, 0);
+        context.restore();
+      }
+    }
+    context.restore();
+  }
+
+  function drawLinks() {
+    const nodes = new Map(store.project.nodes.map((node) => [node.id, node]));
+    const results = store.results;
+    for (const link of store.project.links) {
+      const from = nodes.get(link.from);
+      const to = nodes.get(link.to);
+      if (!from || !to) continue;
+      const a = toScreen(from.x, from.y);
+      const b = toScreen(to.x, to.y);
+      const selected = store.selection?.type === 'link' && store.selection.id === link.id;
+      const color = resolvedColor(link);
+      const result = results?.hydraulic?.links?.get(link.id);
+      const strokeWidth = link.kind === 'tuyau' ? Math.max(2.5, Math.min(9, link.dn / 14)) : 3;
+
+      context.save();
+      context.lineCap = 'round';
+      if (selected) {
+        context.strokeStyle = 'rgba(37,99,235,0.25)';
+        context.lineWidth = strokeWidth + 8;
+        context.beginPath();
+        context.moveTo(a.x, a.y);
+        context.lineTo(b.x, b.y);
+        context.stroke();
+      }
+      context.strokeStyle = color;
+      context.lineWidth = strokeWidth;
+      context.beginPath();
+      context.moveTo(a.x, a.y);
+      context.lineTo(b.x, b.y);
+      context.stroke();
+
+      if (link.kind !== 'tuyau') {
+        drawSymbol(link.kind, a, b, color);
+      }
+      if (result && Math.abs(result.massFlow) > 1e-6) {
+        drawFlowArrow(a, b, result.massFlow > 0 ? 1 : -1, color);
+      }
+      if (store.showLabels !== false) {
+        drawLinkLabel(a, b, link, result, color);
+      }
+      context.restore();
+    }
+  }
+
+  function drawSymbol(kind, a, b, color) {
+    const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    const angle = Math.atan2(b.y - a.y, b.x - a.x);
+    const size = 9;
+    context.save();
+    context.translate(mid.x, mid.y);
+    context.rotate(angle);
+    context.fillStyle = '#ffffff';
+    context.strokeStyle = color;
+    context.lineWidth = 2;
+
+    if (kind === 'pompe') {
+      context.beginPath();
+      context.arc(0, 0, size, 0, Math.PI * 2);
+      context.fill();
+      context.stroke();
+      context.beginPath();
+      context.moveTo(-size * 0.45, -size * 0.6);
+      context.lineTo(-size * 0.45, size * 0.6);
+      context.lineTo(size * 0.55, 0);
+      context.closePath();
+      context.fillStyle = color;
+      context.fill();
+    } else if (kind === 'vanne') {
+      context.beginPath();
+      context.moveTo(-size, -size * 0.75);
+      context.lineTo(-size, size * 0.75);
+      context.lineTo(0, 0);
+      context.closePath();
+      context.moveTo(size, -size * 0.75);
+      context.lineTo(size, size * 0.75);
+      context.lineTo(0, 0);
+      context.closePath();
+      context.fillStyle = color;
+      context.fill();
+    } else if (kind === 'clapet') {
+      context.beginPath();
+      context.moveTo(-size, -size * 0.75);
+      context.lineTo(-size, size * 0.75);
+      context.lineTo(size * 0.4, 0);
+      context.closePath();
+      context.fillStyle = color;
+      context.fill();
+      context.beginPath();
+      context.moveTo(size * 0.4, -size * 0.8);
+      context.lineTo(size * 0.4, size * 0.8);
+      context.stroke();
+    } else if (kind === 'echangeur') {
+      context.fillStyle = '#ffffff';
+      context.beginPath();
+      context.rect(-size * 1.2, -size * 0.8, size * 2.4, size * 1.6);
+      context.fill();
+      context.stroke();
+      context.beginPath();
+      context.moveTo(-size * 0.7, -size * 0.4);
+      context.lineTo(-size * 0.1, size * 0.4);
+      context.lineTo(size * 0.5, -size * 0.4);
+      context.stroke();
+    } else if (kind === 'terminal') {
+      context.fillStyle = '#ffffff';
+      context.beginPath();
+      context.rect(-size * 1.3, -size * 0.9, size * 2.6, size * 1.8);
+      context.fill();
+      context.stroke();
+      context.beginPath();
+      for (let i = -1; i <= 1; i += 1) {
+        context.moveTo(i * size * 0.7, -size * 0.55);
+        context.lineTo(i * size * 0.7, size * 0.55);
+      }
+      context.stroke();
+    } else if (kind === 'filtre') {
+      context.fillStyle = '#ffffff';
+      context.beginPath();
+      context.moveTo(-size, 0);
+      context.lineTo(0, -size);
+      context.lineTo(size, 0);
+      context.lineTo(0, size);
+      context.closePath();
+      context.fill();
+      context.stroke();
+    } else if (kind === 'reduction') {
+      context.beginPath();
+      context.moveTo(-size, -size * 0.75);
+      context.lineTo(size, -size * 0.4);
+      context.lineTo(size, size * 0.4);
+      context.lineTo(-size, size * 0.75);
+      context.closePath();
+      context.fillStyle = '#ffffff';
+      context.fill();
+      context.stroke();
+    } else if (kind === 'compensateur') {
+      context.beginPath();
+      context.moveTo(-size, 0);
+      for (let i = 0; i < 4; i += 1) {
+        context.lineTo(-size + (i + 0.5) * (size / 2), i % 2 === 0 ? -size * 0.7 : size * 0.7);
+      }
+      context.lineTo(size, 0);
+      context.stroke();
+    } else {
+      context.beginPath();
+      context.arc(0, 0, size * 0.75, 0, Math.PI * 2);
+      context.fillStyle = '#ffffff';
+      context.fill();
+      context.stroke();
+      context.fillStyle = color;
+      context.font = 'bold 9px "Inter", system-ui, sans-serif';
+      context.textAlign = 'center';
+      context.textBaseline = 'middle';
+      context.fillText('I', 0, 0);
+    }
+    context.restore();
+  }
+
+  function drawFlowArrow(a, b, direction, color) {
+    const mid = { x: (a.x + b.x) / 2 + (b.x - a.x) * 0.28, y: (a.y + b.y) / 2 + (b.y - a.y) * 0.28 };
+    const angle = Math.atan2(b.y - a.y, b.x - a.x) + (direction > 0 ? 0 : Math.PI);
+    context.save();
+    context.translate(mid.x, mid.y);
+    context.rotate(angle);
+    context.fillStyle = color;
+    context.beginPath();
+    context.moveTo(5, 0);
+    context.lineTo(-4, 4);
+    context.lineTo(-4, -4);
+    context.closePath();
+    context.fill();
+    context.restore();
+  }
+
+  function drawLinkLabel(a, b, link, result, color) {
+    if (store.view.scale < 12) return;
+    const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    const label = result?.massFlow ? `${Math.abs(result.volumeFlow).toFixed(2)} m³/h` : link.name;
+    context.save();
+    context.font = '600 10px "Inter", system-ui, sans-serif';
+    context.textAlign = 'center';
+    context.textBaseline = 'bottom';
+    const textWidth = context.measureText(label).width;
+    context.fillStyle = 'rgba(255,255,255,0.88)';
+    context.fillRect(mid.x - textWidth / 2 - 3, mid.y - 22, textWidth + 6, 13);
+    context.fillStyle = result ? '#0f172a' : '#64748b';
+    context.fillText(label, mid.x, mid.y - 10);
+    context.restore();
+  }
+
+  function drawSupports() {
+    const nodes = new Map(store.project.nodes.map((node) => [node.id, node]));
+    const results = store.results;
+    const frame = results?.stress?.frame?.frame;
+    if (!frame) return;
+    context.save();
+    for (const frameNode of frame.nodes) {
+      if (!frameNode.supports || frameNode.supports.length === 0) continue;
+      const schematic = frameNode.schematicId ? nodes.get(frameNode.schematicId) : null;
+      for (const support of frameNode.supports) {
+        const link = store.project.links.find((entry) => entry.id === (support.linkId ?? frameNode.linkId));
+        let point;
+        if (schematic) {
+          point = toScreen(schematic.x, schematic.y);
+        } else if (link && frameNode.station !== null && frameNode.station !== undefined) {
+          const from = nodes.get(link.from);
+          const to = nodes.get(link.to);
+          if (!from || !to) continue;
+          point = toScreen(from.x + (to.x - from.x) * frameNode.station, from.y + (to.y - from.y) * frameNode.station);
+        } else {
+          continue;
+        }
+        drawSupportSymbol(point, support.type, support.auto);
+      }
+    }
+    context.restore();
+  }
+
+  function drawSupportSymbol(point, type, automatic) {
+    context.save();
+    context.translate(point.x, point.y);
+    context.strokeStyle = automatic ? '#94a3b8' : '#0f172a';
+    context.fillStyle = automatic ? 'rgba(148,163,184,0.25)' : 'rgba(15,23,42,0.12)';
+    context.lineWidth = 1.6;
+    if (type === 'ancre') {
+      context.beginPath();
+      context.moveTo(-6, 8);
+      context.lineTo(6, 8);
+      context.lineTo(0, -2);
+      context.closePath();
+      context.fill();
+      context.stroke();
+    } else if (type === 'guide') {
+      context.beginPath();
+      context.moveTo(-7, 2);
+      context.lineTo(-7, 9);
+      context.moveTo(7, 2);
+      context.lineTo(7, 9);
+      context.moveTo(-7, 6);
+      context.lineTo(7, 6);
+      context.stroke();
+    } else if (type === 'butee') {
+      context.beginPath();
+      context.moveTo(0, 2);
+      context.lineTo(0, 9);
+      context.moveTo(-6, 4);
+      context.lineTo(6, 4);
+      context.stroke();
+    } else {
+      context.beginPath();
+      context.moveTo(0, 1);
+      context.lineTo(0, 7);
+      context.moveTo(-7, 7);
+      context.lineTo(7, 7);
+      context.stroke();
+    }
+    context.restore();
+  }
+
+  function drawNodes() {
+    const results = store.results;
+    for (const node of store.project.nodes) {
+      const point = toScreen(node.x, node.y);
+      const selected = store.selection?.type === 'node' && store.selection.id === node.id;
+      const isHover = hoverNode?.id === node.id;
+      const nodeResult = results?.hydraulic?.nodes?.get(node.id);
+      context.save();
+      if (selected || isHover) {
+        context.beginPath();
+        context.arc(point.x, point.y, NODE_RADIUS + 7, 0, Math.PI * 2);
+        context.fillStyle = selected ? 'rgba(37,99,235,0.18)' : 'rgba(15,23,42,0.08)';
+        context.fill();
+      }
+      context.strokeStyle = '#0f172a';
+      context.lineWidth = 2;
+      context.fillStyle = '#ffffff';
+      if (node.type === 'reservoir') {
+        context.beginPath();
+        context.rect(point.x - 11, point.y - 8, 22, 16);
+        context.fill();
+        context.stroke();
+        context.beginPath();
+        context.moveTo(point.x - 11, point.y - 2);
+        context.lineTo(point.x - 5, point.y - 6);
+        context.lineTo(point.x + 1, point.y + 1);
+        context.lineTo(point.x + 7, point.y - 4);
+        context.lineTo(point.x + 11, point.y - 1);
+        context.stroke();
+      } else if (node.type === 'rejet') {
+        context.beginPath();
+        context.moveTo(point.x - 7, point.y);
+        context.lineTo(point.x + 8, point.y);
+        context.lineTo(point.x + 2, point.y - 6);
+        context.moveTo(point.x + 8, point.y);
+        context.lineTo(point.x + 2, point.y + 6);
+        context.stroke();
+      } else if (node.type === 'source') {
+        context.beginPath();
+        context.arc(point.x, point.y, NODE_RADIUS + 2, 0, Math.PI * 2);
+        context.fill();
+        context.stroke();
+        context.beginPath();
+        context.arc(point.x, point.y, 2.5, 0, Math.PI * 2);
+        context.fillStyle = '#0f172a';
+        context.fill();
+      } else if (node.type === 'terminal') {
+        context.beginPath();
+        context.rect(point.x - 7, point.y - 7, 14, 14);
+        context.fill();
+        context.stroke();
+      } else {
+        context.beginPath();
+        context.arc(point.x, point.y, NODE_RADIUS, 0, Math.PI * 2);
+        context.fill();
+        context.stroke();
+      }
+
+      if (store.showLabels !== false && store.view.scale > 16) {
+        context.font = '500 10px "Inter", system-ui, sans-serif';
+        context.fillStyle = '#334155';
+        context.textAlign = 'left';
+        context.textBaseline = 'middle';
+        context.fillText(node.name, point.x + 13, point.y - 9);
+        if (nodeResult && store.showValues) {
+          context.fillStyle = '#64748b';
+          context.font = '500 9px "Inter", system-ui, sans-serif';
+          context.fillText(`${(nodeResult.pressureGauge / 1e5).toFixed(2)} bar`, point.x + 13, point.y + 3);
+        }
+      }
+      context.restore();
+    }
+  }
+
+  function drawGhost() {
+    if (!ghost) return;
+    const nodes = new Map(store.project.nodes.map((node) => [node.id, node]));
+    const from = nodes.get(ghost.fromId);
+    if (!from) return;
+    const a = toScreen(from.x, from.y);
+    const b = toScreen(ghost.x, ghost.y);
+    context.save();
+    context.strokeStyle = 'rgba(37,99,235,0.65)';
+    context.setLineDash([6, 5]);
+    context.lineWidth = 2;
+    context.beginPath();
+    context.moveTo(a.x, a.y);
+    context.lineTo(b.x, b.y);
+    context.stroke();
+    context.restore();
+  }
+
+  function drawScaleBar() {
+    const meters = store.view.scale > 60 ? 1 : store.view.scale > 25 ? 2 : 5;
+    const pixels = meters * store.view.scale;
+    context.save();
+    context.strokeStyle = '#94a3b8';
+    context.fillStyle = '#64748b';
+    context.lineWidth = 1.5;
+    context.beginPath();
+    context.moveTo(18, height - 22);
+    context.lineTo(18 + pixels, height - 22);
+    context.moveTo(18, height - 26);
+    context.lineTo(18, height - 18);
+    context.moveTo(18 + pixels, height - 26);
+    context.lineTo(18 + pixels, height - 18);
+    context.stroke();
+    context.font = '500 10px "Inter", system-ui, sans-serif';
+    context.fillText(`${meters} m`, 18 + pixels + 8, height - 18);
+    context.restore();
+  }
+
+  function draw() {
+    context.clearRect(0, 0, width, height);
+    drawGrid();
+    drawUnderlay();
+    drawLinks();
+    drawSupports();
+    drawNodes();
+    drawGhost();
+    drawScaleBar();
+  }
+
+  const unsubscribe = store.subscribe(() => draw());
+
+  return {
+    render: draw,
+    destroy: () => {
+      unsubscribe();
+      observer.disconnect();
+      canvas.remove();
+    },
+    fitToProject: () => {
+      const nodes = store.project.nodes;
+      if (nodes.length === 0) return;
+      const xs = nodes.map((node) => node.x);
+      const ys = nodes.map((node) => node.y);
+      const minX = Math.min(...xs);
+      const maxX = Math.max(...xs);
+      const minY = Math.min(...ys);
+      const maxY = Math.max(...ys);
+      const padding = 80;
+      const scaleX = (width - padding * 2) / Math.max(maxX - minX, 1);
+      const scaleY = (height - padding * 2) / Math.max(maxY - minY, 1);
+      store.view.scale = Math.max(6, Math.min(120, Math.min(scaleX, scaleY)));
+      store.view.offsetX = padding - minX * store.view.scale;
+      store.view.offsetY = padding - minY * store.view.scale;
+      draw();
+    },
+    zoom: (factor) => {
+      const center = { x: width / 2, y: height / 2 };
+      const world = toWorld(center.x, center.y);
+      store.view.scale = Math.min(400, Math.max(4, store.view.scale * factor));
+      store.view.offsetX = center.x - world.x * store.view.scale;
+      store.view.offsetY = center.y - world.y * store.view.scale;
+      draw();
+    },
+  };
+}

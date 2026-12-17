@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>AutoPIPE Web — simulation et vérification des réseaux de tuyauterie CVC</title>
+    <meta
+      name="description"
+      content="Simulation hydraulique, thermique et vérification de contraintes ASME B31.3 d'un réseau de tuyauterie CVC, directement dans le navigateur."
+    />
+    <link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="assets/app.css" />
+  </head>
+  <body>
+    <div class="app" id="app">
+      <header class="topbar">
+        <div class="brand">
+          <svg viewBox="0 0 32 32" class="brand-logo" aria-hidden="true">
+            <path d="M4 22h6a4 4 0 0 0 4-4V12a4 4 0 0 1 4-4h10" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" />
+            <circle cx="4" cy="22" r="2.6" fill="currentColor" />
+            <circle cx="28" cy="8" r="2.6" fill="currentColor" />
+          </svg>
+          <div>
+            <strong>AutoPIPE Web</strong>
+            <span>Hydraulique · thermique · contraintes B31.3</span>
+          </div>
+        </div>
+
+        <div class="project-title">
+          <input id="project-name" class="project-name-input" type="text" aria-label="Nom de l'installation" />
+          <span id="status-badge" class="badge"></span>
+        </div>
+
+        <nav class="topbar-actions">
+          <div class="button-group">
+            <button class="icon-button" data-action="undo" title="Annuler (Ctrl+Z)">↶</button>
+            <button class="icon-button" data-action="redo" title="Rétablir (Ctrl+Y)">↷</button>
+          </div>
+          <select id="unit-select" class="compact-select" aria-label="Système d'unités">
+            <option value="SI">SI (m, bar, °C)</option>
+            <option value="US">US (ft, psi, °F)</option>
+          </select>
+          <div class="button-group">
+            <button class="ghost-button" data-action="importProject">Ouvrir</button>
+            <button class="ghost-button" data-action="exportProject">Enregistrer</button>
+          </div>
+          <button class="ghost-button" data-action="importPdf">Importer un PDF</button>
+          <button class="primary-button" data-action="calculate" id="calculate-button">Calculer</button>
+          <button class="ghost-button" data-action="openReport">Rapport</button>
+        </nav>
+      </header>
+
+      <main class="workspace">
+        <aside class="sidebar sidebar-left">
+          <section class="panel">
+            <h3>Palette</h3>
+            <div class="palette" id="palette"></div>
+          </section>
+          <section class="panel panel-scroll">
+            <h3>Affichage</h3>
+            <label class="field">
+              <span class="field-label">Coloration</span>
+              <select id="color-mode">
+                <option value="aucun">Standard</option>
+                <option value="status">Conformité B31.3</option>
+                <option value="vitesse">Vitesse</option>
+                <option value="pression">Pression</option>
+                <option value="temperature">Température</option>
+                <option value="perte">Perte de charge</option>
+              </select>
+            </label>
+            <label class="checkbox-row"><input type="checkbox" id="toggle-labels" checked /> Noms des éléments</label>
+            <label class="checkbox-row"><input type="checkbox" id="toggle-values" /> Valeurs calculées</label>
+            <div class="button-row">
+              <button class="ghost-button" data-action="zoomIn">Zoom +</button>
+              <button class="ghost-button" data-action="zoomOut">Zoom −</button>
+              <button class="ghost-button" data-action="fit">Ajuster</button>
+            </div>
+          </section>
+          <section class="panel panel-scroll" id="inspector"></section>
+        </aside>
+
+        <section class="canvas-area">
+          <div class="canvas-toolbar">
+            <span id="mode-label" class="mode-label">Sélection</span>
+            <span class="spacer"></span>
+            <button class="ghost-button small" data-action="loadDemo">Démonstration</button>
+            <button class="ghost-button small" data-action="clearAll">Tout effacer</button>
+            <button class="ghost-button small" data-action="deleteSelection">Supprimer</button>
+          </div>
+          <div class="canvas-wrapper" id="canvas-wrapper"></div>
+          <div id="canvas-hint" class="canvas-hint-container"></div>
+        </section>
+
+        <aside class="sidebar sidebar-right">
+          <nav class="tabs" id="tabs">
+            <button class="tab active" data-tab="diagnostic">Diagnostic</button>
+            <button class="tab" data-tab="results">Résultats</button>
+            <button class="tab" data-tab="note">Note de calcul</button>
+          </nav>
+          <div class="tab-panel" id="tab-panel"></div>
+          <div class="panel-footer">
+            <button class="ghost-button small" data-action="exportCsv">Export CSV</button>
+            <button class="ghost-button small" data-action="reset">Nouveau projet</button>
+          </div>
+        </aside>
+      </main>
+
+      <div id="toast" class="toast" role="status" aria-live="polite"></div>
+      <input type="file" id="file-input-project" accept=".json,application/json" hidden />
+      <input type="file" id="file-input-pdf" accept=".pdf,application/pdf" hidden />
+      <div id="pdf-dialog" class="dialog" hidden></div>
+    </div>
+
+    <script type="module" src="src/ui/app.js"></script>
+  </body>
+</html>
