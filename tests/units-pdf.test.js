@@ -4,8 +4,11 @@ import { toSI, fromSI, convert, formatValue, parseNumber, unitLabel } from '../s
 import { pipeDimensions, schedulesForSeries } from '../src/core/pipes.js';
 import { allowableStress, getMaterial } from '../src/core/materials.js';
 import { fluidProperties, getFluid } from '../src/core/fluids.js';
+import { createRequire } from 'node:module';
 import { inflate } from '../src/pdf/inflate.js';
 import { parsePdf, extractSegments, detectLabels, parseContentStream } from '../src/pdf/parser.js';
+
+const require = createRequire(import.meta.url);
 
 test('conversions d’unités aller-retour', () => {
   const cases = [
@@ -107,4 +110,37 @@ test('le parseur de contenu gère les matrices de texte', () => {
   assert.equal(result.texts[0].value, 'Départ chaufferie');
   assert.ok(Math.abs(result.texts[0].x - 150) < 1e-6);
   assert.ok(Math.abs(result.texts[0].y - 750) < 1e-6);
+});
+
+function buildFlatePdf(content) {
+  const zlib = require('node:zlib');
+  const compressed = zlib.deflateSync(Buffer.from(content, 'latin1'));
+  const head = Buffer.from(
+    `%PDF-1.4\n4 0 obj << /Length ${compressed.length} /Filter /FlateDecode >>\nstream\n`,
+    'latin1',
+  );
+  const tail = Buffer.from('\nendstream\nendobj\n%%EOF\n', 'latin1');
+  return Buffer.concat([head, compressed, tail]);
+}
+
+test('un flux PDF volumineux ne dépasse pas la pile du parseur', () => {
+  const lines = ['1 0 0 1 0 0 cm'];
+  for (let index = 0; index < 60000; index += 1) {
+    const x = 40 + (index % 400) * 5;
+    const y = 40 + Math.floor(index / 400) * 4;
+    lines.push(`${x} ${y} m ${x + 40} ${y} l S`);
+  }
+  const parsed = parsePdf(new Uint8Array(buildFlatePdf(lines.join('\n'))));
+  assert.ok(parsed.paths.length > 1000, `tracés lus : ${parsed.paths.length}`);
+  assert.equal(parsed.stats.failed, 0);
+});
+
+test('les courbes sont aplaties en polylignes', () => {
+  const parsed = parseContentStream('10 10 m 20 30 40 30 50 10 c S');
+  assert.equal(parsed.paths.length, 1);
+  assert.ok(parsed.paths[0].commands.length > 4, 'la courbe produit plusieurs points');
+  const first = parsed.paths[0].commands[0];
+  const last = parsed.paths[0].commands.at(-1);
+  assert.equal(first.x, 10);
+  assert.equal(last.x, 50);
 });

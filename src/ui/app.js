@@ -22,12 +22,16 @@ const LINK_TOOLS = [
   { id: 'instrument', label: 'Instrument', icon: 'Ⓘ', kind: 'instrument' },
 ];
 
+const ANNOTATION_TOOLS = [{ id: 'texte', label: 'Texte', icon: 'T' }];
+
 const NODE_TOOLS = [
   { id: 'jonction', label: 'Point', icon: '•' },
   { id: 'reservoir', label: 'Bâche', icon: '▭' },
   { id: 'source', label: 'Source', icon: '◎' },
   { id: 'rejet', label: 'Rejet', icon: '↦' },
 ];
+
+const MAX_CONVERTED_SEGMENTS = 600;
 
 const store = createStore();
 const elements = {
@@ -121,6 +125,21 @@ const actions = {
     store.dirty = true;
     store.emit();
     return result;
+  },
+  placeAnnotation: (x, y) => {
+    const text = window.prompt('Texte à afficher (DN, température, repère…)');
+    if (!text || !text.trim()) return;
+    store.pushHistory();
+    if (!Array.isArray(store.project.annotations)) store.project.annotations = [];
+    store.project.annotations.push({
+      id: `A${store.project.annotations.length + 1}`,
+      x,
+      y,
+      text: text.trim().slice(0, 60),
+    });
+    store.results = null;
+    store.dirty = true;
+    store.emit();
   },
   beginNodeMove: () => {
     dragSnapshot = store.snapshot();
@@ -258,6 +277,7 @@ function toolById(toolId) {
 function modeForTool(tool) {
   if (!tool) return 'select';
   if (tool.kind === 'node') return 'node';
+  if (tool.kind === 'annotation') return 'annotation';
   return tool.kind === 'tuyau' ? 'pipe' : tool.kind;
 }
 
@@ -316,6 +336,11 @@ function renderPalette() {
       <span class="palette-icon">${tool.icon}</span><span>${tool.label}</span>
     </button>`,
   );
+  const annotationButtons = ANNOTATION_TOOLS.map(
+    (tool) => `<button class="palette-button ${activeToolMatch({ ...tool, kind: 'annotation' }) ? 'active' : ''}" data-tool="${tool.id}" data-tool-kind="annotation">
+      <span class="palette-icon">${tool.icon}</span><span>${tool.label}</span>
+    </button>`,
+  );
   const nodeButtons = NODE_TOOLS.map(
     (tool) => `<button class="palette-button ${activeToolMatch({ ...tool, kind: 'node' }) ? 'active' : ''}" data-tool="${tool.id}" data-tool-kind="node">
       <span class="palette-icon">${tool.icon}</span><span>${tool.label}</span>
@@ -327,12 +352,14 @@ function renderPalette() {
     </button>
     ${linkButtons.join('')}
     ${nodeButtons.join('')}
+    ${annotationButtons.join('')}
   `;
 }
 
 function activeToolMatch(tool) {
   if (!tool) return false;
   if (tool.kind === 'node') return store.mode === 'node' && store.activeTool === tool.id;
+  if (tool.kind === 'annotation') return store.mode === 'annotation' && store.activeTool === tool.id;
   return store.activeTool === tool.id && store.mode === modeForTool(tool);
 }
 
@@ -344,6 +371,8 @@ elements.palette.addEventListener('click', (event) => {
     store.setMode('select');
   } else if (toolKind === 'node') {
     store.setMode('node', tool);
+  } else if (toolKind === 'annotation') {
+    store.setMode('annotation', tool);
   } else {
     store.setMode(modeForTool(toolById(tool)), tool);
   }
@@ -354,6 +383,7 @@ elements.palette.addEventListener('click', (event) => {
 function modeLabel() {
   if (store.mode === 'select') return 'Sélection';
   if (store.mode === 'node') return `Placer : ${NODE_TOOLS.find((entry) => entry.id === store.activeTool)?.label ?? 'point'}`;
+  if (store.mode === 'annotation') return 'Texte : cliquez sur le plan pour poser une légende';
   if (store.mode === 'support') return `Support : ${store.activeTool ?? 'patin'}`;
   if (store.mode === 'pipe') return 'Tracer un tuyau';
   const tool = toolById(store.activeTool);
@@ -509,13 +539,21 @@ elements.fileInputProject.addEventListener('change', async (event) => {
 elements.fileInputPdf.addEventListener('change', async (event) => {
   const file = event.target.files?.[0];
   if (!file) return;
+  document.body.classList.add('busy');
   try {
-    toast('Analyse du PDF…');
-    const result = await importPdfFile(file, store);
+    toast(`Import de ${file.name} (${(file.size / 1024).toFixed(0)} Ko)…`);
+    await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 16)));
+    const result = await importPdfFile(file, store, {
+      onProgress: (stage) => toast(stage),
+    });
+    canvasView.invalidateUnderlay();
+    if (!canvasView.fitToTrace()) canvasView.fitToProject();
+    toast(`Fond de plan prêt : ${result.summary.paths} tracé(s), ${result.summary.segments} segment(s).`);
     openPdfDialog(result);
   } catch (error) {
     toast(`PDF illisible : ${error.message}`, 'error');
   } finally {
+    document.body.classList.remove('busy');
     event.target.value = '';
   }
 });
@@ -529,10 +567,15 @@ function openPdfDialog(result) {
       <p>Le plan est affiché en fond de plan. Voici ce qui a été interprété automatiquement :</p>
       <ul>
         <li>${summary.pages} page(s) analysée(s)</li>
-        <li>${summary.paths} tracé(s) vectoriel(s)</li>
+        <li>${summary.paths} tracé(s) vectoriel(s) affiché(s)</li>
         <li>${segments.length} segment(s) rectiligne(s) détecté(s), dont ${Math.max(0, Math.round(summary.totalLength))} m cumulés</li>
         <li>${labels.length} libellé(s) technique(s) reconnu(s) ${labels.slice(0, 6).map((entry) => `« ${entry.value} »`).join(', ')}</li>
       </ul>
+      ${
+        summary.truncated
+          ? '<p class="muted small">Le plan est très détaillé : les détails les plus fins ont été allégés pour garder une interface fluide. Le dessin reste utilisable comme fond de plan.</p>'
+          : ''
+      }
       <p class="muted small">La conversion crée des points aux extrémités des segments détectés et des tuyaux de longueur significative. Ajustez ensuite diamètres, matériaux et conditions aux limites.</p>
       <div class="dialog-actions">
         <button class="ghost-button" data-action="closePdf">Garder en fond de plan</button>
@@ -554,6 +597,7 @@ function convertSegmentsToSchema(segments) {
     toast('Aucun segment exploitable dans ce PDF.', 'error');
     return;
   }
+  const kept = [...segments].sort((a, b) => b.length - a.length).slice(0, MAX_CONVERTED_SEGMENTS);
   store.pushHistory();
   const project = store.project;
   project.nodes = [];
@@ -568,7 +612,7 @@ function convertSegmentsToSchema(segments) {
     index.set(key, node);
     return node;
   };
-  for (const segment of segments) {
+  for (const segment of kept) {
     const from = ensureNode(segment.start);
     const to = ensureNode(segment.end);
     if (from.id === to.id) continue;
@@ -579,7 +623,11 @@ function convertSegmentsToSchema(segments) {
   store.dirty = true;
   store.emit();
   canvasView.fitToProject();
-  toast(`${project.links.length} tuyau(x) et ${project.nodes.length} point(s) créés depuis le PDF.`);
+  const ignored = segments.length - kept.length;
+  toast(
+    `${project.links.length} tuyau(x) et ${project.nodes.length} point(s) créés depuis le PDF.` +
+      (ignored > 0 ? ` ${ignored} segment(s) trop fins ignorés.` : ''),
+  );
 }
 
 function toast(text, type = 'info') {

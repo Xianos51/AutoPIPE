@@ -54,7 +54,13 @@ Les **terminaux** peuvent être de deux natures :
 - **élément Terminal** (recommandé) : placé entre l'aller et le retour, il possède un débit et une perte de charge de conception ; il se comporte comme un émetteur avec sa propre résistance hydraulique ;
 - **point Terminal** à débit imposé : utilisé en dimensionnement quand le débit est fixé.
 
-### 2.3 Propriétés d'un tuyau
+### 2.3 Annotations
+
+L'outil **Texte** de la palette pose une légende libre à l'endroit cliqué : diamètre nominal (`DN80`), température (`65/60 °C`), repère d'équipement (`PAC 50 kW`), renvoi de plan. Les annotations font partie du projet : elles sont enregistrées et réutilisées dans le rapport.
+
+Les tuyaux affichent déjà leur **DN** et, après calcul, leur débit (`DN65 · 2,16 m³/h`).
+
+### 2.4 Propriétés d'un tuyau
 
 | Champ | Remarque |
 | --- | --- |
@@ -65,7 +71,7 @@ Les **terminaux** peuvent être de deux natures :
 | Isolation | épaisseur + conductivité ; obligatoire si l'écart avec l'ambiance dépasse 10 K |
 | Supportage | ancrages, guides, butées, patins, ressorts avec position relative (0 → 1) |
 
-### 2.4 Supportage
+### 2.5 Supportage
 
 Deux approches :
 
@@ -159,13 +165,20 @@ Le rapport contient :
 ## 7. Importer un schéma PDF
 
 1. Cliquer sur **Importer un PDF** et sélectionner le fichier.
-2. L'application analyse les tracés vectoriels et les textes, puis affiche le plan en fond.
-3. La boîte de dialogue indique le nombre de tracés, de segments exploitables et de libellés reconnus.
+2. L'application affiche la progression (lecture, analyse des tracés, préparation du fond), puis recadre le plan automatiquement.
+3. La boîte de dialogue indique le nombre de tracés affichés, de segments exploitables et de libellés reconnus.
 4. Deux options :
-   - **Garder en fond de plan** : le plan reste affiché pour tracer manuellement par-dessus ;
-   - **Convertir en schéma** : crée des points aux extrémités des segments et des tuyaux, à ajuster ensuite.
+   - **Garder en fond de plan** : le plan reste affiché pour tracer manuellement par-dessus (méthode recommandée pour reproduire un schéma de principe existant) ;
+   - **Convertir en schéma** : crée des points aux extrémités des segments et des tuyaux, à ajuster ensuite (les 600 segments les plus longs, pour garder un projet exploitable).
 
-**Attention à l'échelle** : un PDF de plan est à une échelle (1:50, 1:100). Les longueurs issues du PDF sont exprimées à l'échelle du papier. Vérifiez la longueur des tronçons après conversion et corrigez au besoin le champ **Longueur développée**, qui prime sur la géométrie du dessin.
+Ce qui est fait pour que ça reste utilisable, même sur un plan de CAO chargé :
+
+- seuls les tracés nécessaires à la lisibilité sont conservés (les détails les plus fins sont écartés et la fenêtre de résultat le signale) ;
+- les courbes et les cercles sont convertis en polylignes, donc les symboles restent reconnaissables ;
+- le fond de plan est calculé une fois puis réutilisé : zoomer et déplacer le plan ne relance plus le dessin de milliers de tracés ;
+- fichiers refusés au-delà de 40 Mo, avec un message explicite.
+
+**Attention à l'échelle** : le fond de plan est normalisé pour tenir dans la zone de dessin (le schéma n'est pas à l'échelle réelle). Les longueurs des tuyaux que vous tracez sont des longueurs de dessin : renseignez la **Longueur développée** de chaque tronçon pour les calculs, elle prime sur la géométrie.
 
 ## 8. Raccourcis clavier
 

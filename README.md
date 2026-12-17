@@ -58,6 +58,7 @@ Aucune installation n'est requise sur le poste de travail : un navigateur récen
 | Tracer un tuyau | Palette → **Tuyau**, puis cliquer-glisser d'un point à un autre (un point est créé automatiquement) |
 | Relier un élément | Tracer un tuyau jusqu'au corps de l'élément : le raccord le plus proche est accroché automatiquement |
 | Insérer un point sur un tronçon | Palette → **Point**, puis cliquer sur le tronçon : il est coupé en deux au point cliqué |
+| Annoter le schéma | Palette → **Texte**, puis cliquer sur le plan : la légende saisie (DN, température, repère) est posée à cet endroit |
 | Repartir d'un tronçon existant | Palette → **Tuyau**, puis cliquer sur un tronçon pour y créer le point de départ et glisser |
 | Placer un point | Palette → **Point / Bâche / Source / Rejet**, puis cliquer sur le plan |
 | Déplacer un point | Outil **Sélection**, glisser le point (aimantation au demi-mètre) |
@@ -71,9 +72,12 @@ Aucune installation n'est requise sur le poste de travail : un navigateur récen
 
 **Importer un PDF** affiche le plan en fond de plan et en extrait automatiquement :
 
-- les **tracés vectoriels** (le plan est redessiné à l'échelle) ;
+- les **tracés vectoriels**, recadrés et mis à l'échelle pour tenir dans la zone de dessin (le cadrage est automatique) ;
+- les **courbes et cercles** sont aplatis en polylignes, donc les symboles ronds restent ronds ;
 - les **segments rectilignes** de longueur significative, convertibles en tuyaux d'un clic ;
 - les **libellés techniques** (pompe, vanne, chaudière, radiateur, DN…) comme suggestions d'équipements.
+
+L'import est **allégé automatiquement** pour rester fluide : les tracés les plus fins sont écartés au-delà d'un budget d'affichage, le fond de plan est mis en cache (plus de ralentissement pendant le zoom ou le déplacement), et l'analyse affiche sa progression. Limite : 40 Mo de PDF. Un plan très détaillé est signalé comme allégé dans la fenêtre de résultat.
 
 Les PDF purement scannés (images) ne contiennent pas de tracés vectoriels : l'application le signale explicitement.
 
@@ -90,6 +94,7 @@ Les PDF purement scannés (images) ne contiennent pas de tracés vectoriels : l'
 - Catalogue de singularités avec coefficients K (coudes, tés, réductions, vannes, filtres, entrées/sorties de réservoir…).
 - Isolation thermique par tronçon (épaisseur + conductivité), température ambiante locale.
 - Unités SI ou US (m/ft, bar/psi, °C/°F, m³/h/gpm, MPa/ksi…) commutable à tout moment.
+- Étiquettes de tuyaux au format **DN + débit**, annotations texte libres pour les DN, températures et repères, fond de plan PDF superposable.
 
 ### Simulation
 

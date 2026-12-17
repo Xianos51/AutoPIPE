@@ -30,16 +30,20 @@ export function createCanvasView(container, store, actions) {
   let hoverNode = null;
   let spaceDown = false;
 
+  let pixelRatio = 1;
+  let underlayCache = null;
+
   const resize = () => {
     const rect = container.getBoundingClientRect();
-    const ratio = window.devicePixelRatio || 1;
+    pixelRatio = window.devicePixelRatio || 1;
     width = rect.width;
     height = rect.height;
-    canvas.width = Math.max(1, Math.floor(width * ratio));
-    canvas.height = Math.max(1, Math.floor(height * ratio));
+    canvas.width = Math.max(1, Math.floor(width * pixelRatio));
+    canvas.height = Math.max(1, Math.floor(height * pixelRatio));
     canvas.style.width = `${width}px`;
     canvas.style.height = `${height}px`;
-    context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+    underlayCache = null;
     draw();
   };
 
@@ -192,6 +196,11 @@ export function createCanvasView(container, store, actions) {
         return;
       }
       store.select(null);
+      return;
+    }
+
+    if (store.mode === 'annotation') {
+      actions.placeAnnotation(world.x, world.y);
       return;
     }
 
@@ -453,31 +462,89 @@ export function createCanvasView(container, store, actions) {
 
   function drawUnderlay() {
     const trace = store.pdfTrace;
-    if (!trace || !trace.paths) return;
-    context.save();
-    context.lineWidth = Math.max(0.6, store.view.scale / 160);
-    for (const path of trace.paths) {
-      context.beginPath();
-      context.strokeStyle = path.stroke ? 'rgba(100,116,139,0.55)' : 'rgba(148,163,184,0.4)';
-      path.commands.forEach((command, index) => {
-        const point = toScreen(command.x, -command.y);
-        if (index === 0 || command.move) context.moveTo(point.x, point.y);
-        else context.lineTo(point.x, point.y);
-      });
-      context.stroke();
+    if (!trace || !trace.paths || trace.paths.length === 0) return;
+    if (width <= 0 || height <= 0) return;
+    const key = [
+      Math.floor(width),
+      Math.floor(height),
+      pixelRatio,
+      store.view.scale.toFixed(3),
+      store.view.offsetX.toFixed(1),
+      store.view.offsetY.toFixed(1),
+      trace.paths.length,
+      trace.texts?.length ?? 0,
+    ].join('|');
+    if (!underlayCache || underlayCache.key !== key) {
+      underlayCache = { key, canvas: renderUnderlay(trace) };
     }
-    if (trace.texts) {
-      context.fillStyle = 'rgba(51,65,85,0.5)';
-      const size = Math.max(6, Math.min(16, store.view.scale * 0.22));
-      context.font = `${size}px "Inter", system-ui, sans-serif`;
+    context.save();
+    context.setTransform(1, 0, 0, 1, 0, 0);
+    context.drawImage(underlayCache.canvas, 0, 0);
+    context.restore();
+  }
+
+  function renderUnderlay(trace) {
+    const layer = document.createElement('canvas');
+    layer.width = Math.max(1, Math.floor(width * pixelRatio));
+    layer.height = Math.max(1, Math.floor(height * pixelRatio));
+    const layerContext = layer.getContext('2d');
+    layerContext.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+    layerContext.lineWidth = Math.max(0.9, store.view.scale / 180);
+    layerContext.strokeStyle = 'rgba(51,65,85,0.78)';
+    layerContext.beginPath();
+    for (const path of trace.paths) {
+      if (!path.stroke) continue;
+      path.commands.forEach((command, index) => {
+        const point = toScreen(command.x, command.y);
+        if (index === 0 || command.move) layerContext.moveTo(point.x, point.y);
+        else layerContext.lineTo(point.x, point.y);
+      });
+    }
+    layerContext.stroke();
+    layerContext.strokeStyle = 'rgba(148,163,184,0.6)';
+    layerContext.beginPath();
+    for (const path of trace.paths) {
+      if (path.stroke) continue;
+      path.commands.forEach((command, index) => {
+        const point = toScreen(command.x, command.y);
+        if (index === 0 || command.move) layerContext.moveTo(point.x, point.y);
+        else layerContext.lineTo(point.x, point.y);
+      });
+    }
+    layerContext.stroke();
+    if (trace.texts && trace.texts.length > 0) {
+      layerContext.fillStyle = 'rgba(30,41,59,0.8)';
+      const size = Math.max(7, Math.min(18, store.view.scale * 0.28));
+      layerContext.font = `${size}px "Inter", system-ui, sans-serif`;
       for (const text of trace.texts) {
-        const point = toScreen(text.x, -text.y);
-        context.save();
-        context.translate(point.x, point.y);
-        if (text.rotation) context.rotate(-text.rotation);
-        context.fillText(text.value, 0, 0);
-        context.restore();
+        const point = toScreen(text.x, text.y);
+        if (point.x < -200 || point.y < -200 || point.x > width + 200 || point.y > height + 200) continue;
+        layerContext.save();
+        layerContext.translate(point.x, point.y);
+        if (text.rotation) layerContext.rotate(-text.rotation);
+        layerContext.fillText(text.value, 0, 0);
+        layerContext.restore();
       }
+    }
+    return layer;
+  }
+
+  function drawAnnotations() {
+    const annotations = store.project.annotations ?? [];
+    if (annotations.length === 0) return;
+    context.save();
+    context.textAlign = 'left';
+    context.textBaseline = 'middle';
+    for (const annotation of annotations) {
+      const point = toScreen(annotation.x, annotation.y);
+      if (point.x < -300 || point.y < -100 || point.x > width + 300 || point.y > height + 100) continue;
+      const size = Math.max(9, Math.min(16, (annotation.size ?? 12) * Math.max(0.9, Math.min(1.4, store.view.scale / 40))));
+      context.font = `600 ${size}px \"Inter\", system-ui, sans-serif`;
+      const textWidth = context.measureText(annotation.text).width;
+      context.fillStyle = 'rgba(255,255,255,0.85)';
+      context.fillRect(point.x - 3, point.y - size * 0.8, textWidth + 6, size * 1.6);
+      context.fillStyle = '#0f172a';
+      context.fillText(annotation.text, point.x, point.y);
     }
     context.restore();
   }
@@ -701,7 +768,10 @@ export function createCanvasView(container, store, actions) {
   function drawLinkLabel(a, b, link, result, color) {
     if (store.view.scale < 12) return;
     const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-    const label = result?.massFlow ? `${Math.abs(result.volumeFlow).toFixed(2)} m³/h` : link.name;
+    const parts = [];
+    if (link.kind === 'tuyau') parts.push(`DN${link.dn}`);
+    if (result?.massFlow) parts.push(`${Math.abs(result.volumeFlow).toFixed(2)} m³/h`);
+    const label = parts.length > 0 ? parts.join(' · ') : link.name;
     context.save();
     context.font = '600 10px "Inter", system-ui, sans-serif';
     context.textAlign = 'center';
@@ -916,6 +986,7 @@ export function createCanvasView(container, store, actions) {
     context.clearRect(0, 0, width, height);
     drawGrid();
     drawUnderlay();
+    drawAnnotations();
     drawLinks();
     drawSupports();
     drawNodes();
@@ -950,10 +1021,42 @@ export function createCanvasView(container, store, actions) {
 
   return {
     render: draw,
+    invalidateUnderlay: () => {
+      underlayCache = null;
+    },
     destroy: () => {
       unsubscribe();
       observer.disconnect();
       canvas.remove();
+    },
+    fitToTrace: () => {
+      const trace = store.pdfTrace;
+      if (!trace || !trace.paths || trace.paths.length === 0) return false;
+      const rect = container.getBoundingClientRect();
+      const viewWidth = width || rect.width;
+      const viewHeight = height || rect.height;
+      if (viewWidth <= 0 || viewHeight <= 0) return false;
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      for (const path of trace.paths) {
+        for (const command of path.commands) {
+          minX = Math.min(minX, command.x);
+          maxX = Math.max(maxX, command.x);
+          minY = Math.min(minY, command.y);
+          maxY = Math.max(maxY, command.y);
+        }
+      }
+      if (!Number.isFinite(minX)) return false;
+      const padding = 40;
+      const scaleX = (viewWidth - padding * 2) / Math.max(maxX - minX, 0.5);
+      const scaleY = (viewHeight - padding * 2) / Math.max(maxY - minY, 0.5);
+      store.view.scale = Math.max(4, Math.min(400, Math.min(scaleX, scaleY)));
+      store.view.offsetX = padding + (viewWidth - padding * 2 - (maxX - minX) * store.view.scale) / 2 - minX * store.view.scale;
+      store.view.offsetY = padding + (viewHeight - padding * 2 - (maxY - minY) * store.view.scale) / 2 - minY * store.view.scale;
+      draw();
+      return true;
     },
     fitToProject: () => {
       initialFitPending = false;

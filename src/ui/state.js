@@ -116,6 +116,7 @@ export function createStore(initialProject = null) {
     if (!nextProject || !Array.isArray(nextProject.nodes) || !Array.isArray(nextProject.links)) {
       throw new Error('Fichier de projet invalide.');
     }
+    if (!Array.isArray(nextProject.annotations)) nextProject.annotations = [];
     if (nextProject.schemaVersion > SCHEMA_VERSION) {
       throw new Error('Ce fichier a été créé par une version plus récente.');
     }

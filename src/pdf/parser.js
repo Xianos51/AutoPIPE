@@ -1,6 +1,8 @@
 import { inflate } from './inflate.js';
 
 const IDENTITY = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
+const MAX_PATHS = 400000;
+const MAX_COMMANDS = 20000;
 
 function multiply(m1, m2) {
   return {
@@ -148,6 +150,9 @@ export function parseContentStream(content) {
   const stack = [];
   let path = null;
   let current = { x: 0, y: 0 };
+  let currentUser = { x: 0, y: 0 };
+  let startUser = { x: 0, y: 0 };
+  const CURVE_STEPS = 10;
   let textMatrix = IDENTITY;
   let lineMatrix = IDENTITY;
   let fontSize = 12;
@@ -165,6 +170,7 @@ export function parseContentStream(content) {
   };
 
   for (const token of tokens) {
+    if (path && path.commands.length > MAX_COMMANDS) pushPath(path.stroke);
     if (token.type === 'number' || token.type === 'string' || token.type === 'name' || token.type === '[') {
       operands.push(token);
       continue;
@@ -194,36 +200,65 @@ export function parseContentStream(content) {
       case 'm':
         if (numbers.length >= 2) {
           if (!path) startPath();
-          current = apply(ctm, numbers[0], numbers[1]);
+          currentUser = { x: numbers[0], y: numbers[1] };
+          startUser = { x: currentUser.x, y: currentUser.y };
+          current = apply(ctm, currentUser.x, currentUser.y);
           path.commands.push({ x: current.x, y: current.y, move: true });
         }
         break;
       case 'l':
         if (numbers.length >= 2) {
           if (!path) startPath();
-          current = apply(ctm, numbers[0], numbers[1]);
+          currentUser = { x: numbers[0], y: numbers[1] };
+          current = apply(ctm, currentUser.x, currentUser.y);
           path.commands.push({ x: current.x, y: current.y });
         }
         break;
       case 'c':
-        if (numbers.length >= 6) {
-          if (!path) startPath();
-          current = apply(ctm, numbers[4], numbers[5]);
-          path.commands.push({ x: current.x, y: current.y });
-        }
-        break;
       case 'v':
-      case 'y':
-        if (numbers.length >= 4) {
-          if (!path) startPath();
-          current = apply(ctm, numbers[2], numbers[3]);
-          path.commands.push({ x: current.x, y: current.y });
+      case 'y': {
+        if (!path) startPath();
+        let control1;
+        let control2;
+        let end;
+        if (operator === 'c' && numbers.length >= 6) {
+          control1 = { x: numbers[0], y: numbers[1] };
+          control2 = { x: numbers[2], y: numbers[3] };
+          end = { x: numbers[4], y: numbers[5] };
+        } else if (operator === 'v' && numbers.length >= 4) {
+          control1 = { x: currentUser.x, y: currentUser.y };
+          control2 = { x: numbers[0], y: numbers[1] };
+          end = { x: numbers[2], y: numbers[3] };
+        } else if (operator === 'y' && numbers.length >= 4) {
+          control1 = { x: numbers[0], y: numbers[1] };
+          control2 = { x: numbers[2], y: numbers[3] };
+          end = { x: numbers[2], y: numbers[3] };
+        } else {
+          break;
         }
+        const from = { x: currentUser.x, y: currentUser.y };
+        for (let step = 1; step <= CURVE_STEPS; step += 1) {
+          const t = step / CURVE_STEPS;
+          const mt = 1 - t;
+          const weight0 = mt * mt * mt;
+          const weight1 = 3 * mt * mt * t;
+          const weight2 = 3 * mt * t * t;
+          const weight3 = t * t * t;
+          const x = weight0 * from.x + weight1 * control1.x + weight2 * control2.x + weight3 * end.x;
+          const y = weight0 * from.y + weight1 * control1.y + weight2 * control2.y + weight3 * end.y;
+          const point = apply(ctm, x, y);
+          path.commands.push({ x: point.x, y: point.y });
+        }
+        currentUser = { x: end.x, y: end.y };
+        current = apply(ctm, end.x, end.y);
         break;
+      }
       case 're':
         if (numbers.length >= 4) {
           startPath();
           const [x, y, w, h] = numbers;
+          currentUser = { x, y };
+          startUser = { x, y };
           const corners = [apply(ctm, x, y), apply(ctm, x + w, y), apply(ctm, x + w, y + h), apply(ctm, x, y + h)];
           corners.forEach((corner, index) => path.commands.push({ x: corner.x, y: corner.y, move: index === 0 }));
           path.commands.push({ x: corners[0].x, y: corners[0].y });
@@ -232,6 +267,7 @@ export function parseContentStream(content) {
         break;
       case 'h':
         if (path && path.commands.length > 0) {
+          currentUser = { x: startUser.x, y: startUser.y };
           const first = path.commands[0];
           path.commands.push({ x: first.x, y: first.y });
         }
@@ -354,11 +390,15 @@ export function parsePdf(buffer) {
       stats.contentStreams += 1;
       try {
         const parsed = parseContentStream(decodedText);
-        paths.push(...parsed.paths);
-        texts.push(...parsed.texts);
+        for (const path of parsed.paths) paths.push(path);
+        for (const text of parsed.texts) texts.push(text);
       } catch (error) {
         stats.failed += 1;
       }
+    }
+    if (paths.length > MAX_PATHS) {
+      stats.truncated = true;
+      break;
     }
   }
   return { paths, texts, stats };

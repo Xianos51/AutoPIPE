@@ -158,6 +158,7 @@ export function createProject() {
     settings: defaultSettings(),
     nodes: [],
     links: [],
+    annotations: [],
   };
 }
 
