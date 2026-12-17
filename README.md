@@ -53,8 +53,10 @@ Aucune installation n'est requise sur le poste de travail : un navigateur récen
 
 | Action | Geste |
 | --- | --- |
+| Poser un équipement | Palette → **Pompe / Chaudière / Vanne / Échangeur…**, puis **un clic** sur le plan : l'élément est posé librement avec ses deux raccords |
+| Implanter un équipement dans une canalisation | Même geste, mais un clic **sur le tronçon** : il est coupé en deux, l'élément prend sa place et les deux morceaux héritent du DN, du matériau et de l'isolation |
 | Tracer un tuyau | Palette → **Tuyau**, puis cliquer-glisser d'un point à un autre (un point est créé automatiquement) |
-| Implanter un équipement sur un tronçon | Palette → **Pompe / Chaudière / Vanne / Échangeur…**, puis cliquer sur le tronçon : il est coupé en deux et l'équipement prend sa place (le tronçon hérite du DN, du matériau et de l'isolation) |
+| Relier un élément | Tracer un tuyau jusqu'au corps de l'élément : le raccord le plus proche est accroché automatiquement |
 | Insérer un point sur un tronçon | Palette → **Point**, puis cliquer sur le tronçon : il est coupé en deux au point cliqué |
 | Repartir d'un tronçon existant | Palette → **Tuyau**, puis cliquer sur un tronçon pour y créer le point de départ et glisser |
 | Placer un point | Palette → **Point / Bâche / Source / Rejet**, puis cliquer sur le plan |

@@ -2,7 +2,7 @@ import { createStore } from './state.js';
 import { createCanvasView } from './canvas.js';
 import { createInspector } from './inspector.js';
 import { renderDiagnostics, renderResults, renderCalculationNote, renderStatusBadge, renderEmptyCanvasHint } from './panels.js';
-import { addNode, addLink, removeNode, removeLink, findLink, findNode, insertOnPipe, LINK_KINDS, supportSpacingDefault } from '../model/network.js';
+import { addNode, addLink, removeNode, removeLink, findLink, findNode, insertOnPipe, placeComponent, LINK_KINDS, supportSpacingDefault } from '../model/network.js';
 import { exportProjectFile, readProjectFile, exportCsv } from '../io/project.js';
 import { openReport } from '../io/report.js';
 import { importPdfFile } from '../pdf/import.js';
@@ -77,6 +77,25 @@ const actions = {
     store.emit();
     return link;
   },
+  placeComponent: (x, y, toolId) => {
+    const tool = toolById(toolId);
+    if (!tool || tool.kind === 'tuyau' || tool.kind === 'node') return null;
+    store.inspectorDirty = true;
+    store.pushHistory();
+    const result = placeComponent(store.project, { x, y }, tool.kind, {
+      linkDefaults: toolDefaults(toolId) ?? defaultsForKind(tool.kind),
+    });
+    if (!result) {
+      store.history.pop();
+      return null;
+    }
+    result.component.name = `${tool.label} ${result.component.id}`;
+    store.selection = { type: 'link', id: result.component.id };
+    store.results = null;
+    store.dirty = true;
+    store.emit();
+    return result;
+  },
   insertOnLink: (linkId, ratio, toolId = null) => {
     if (!findLink(store.project, linkId)) return null;
     const tool = toolById(toolId);
@@ -92,7 +111,8 @@ const actions = {
       return null;
     }
     if (result.component) {
-      result.component.name = `${labelForKind(result.component.kind)} ${result.component.id}`;
+      const label = toolById(toolId)?.label ?? labelForKind(result.component.kind);
+      result.component.name = `${label} ${result.component.id}`;
       store.selection = { type: 'link', id: result.component.id };
     } else if (result.node) {
       store.selection = { type: 'node', id: result.node.id };
@@ -337,7 +357,7 @@ function modeLabel() {
   if (store.mode === 'support') return `Support : ${store.activeTool ?? 'patin'}`;
   if (store.mode === 'pipe') return 'Tracer un tuyau';
   const tool = toolById(store.activeTool);
-  return `Implanter : ${tool?.label ?? labelForKind(store.mode)} — cliquez sur un tronçon`;
+  return `Poser : ${tool?.label ?? labelForKind(store.mode)} — cliquez sur le plan ou sur un tronçon`;
 }
 
 function renderTabs() {

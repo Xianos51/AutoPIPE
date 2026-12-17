@@ -103,6 +103,18 @@ export function createCanvasView(container, store, actions) {
 
   const snap = (value) => Math.round(value / GRID_MINOR) * GRID_MINOR;
 
+  const nearestPort = (link, screen) => {
+    const nodes = new Map(store.project.nodes.map((node) => [node.id, node]));
+    const from = nodes.get(link.from);
+    const to = nodes.get(link.to);
+    if (!from || !to) return link.from;
+    const a = toScreen(from.x, from.y);
+    const b = toScreen(to.x, to.y);
+    const distanceToFrom = Math.hypot(a.x - screen.x, a.y - screen.y);
+    const distanceToTo = Math.hypot(b.x - screen.x, b.y - screen.y);
+    return distanceToFrom <= distanceToTo ? link.from : link.to;
+  };
+
   const ratioAlong = (link, world) => {
     const nodes = new Map(store.project.nodes.map((node) => [node.id, node]));
     const from = nodes.get(link.from);
@@ -183,24 +195,40 @@ export function createCanvasView(container, store, actions) {
       return;
     }
 
-    const node = hitNode(screen);
-    if (!node) {
+    if (store.mode !== 'pipe') {
+      const node = hitNode(screen);
+      if (node) {
+        store.select({ type: 'node', id: node.id });
+        return;
+      }
       const pipe = hitLink(screen);
       if (pipe && pipe.kind === 'tuyau') {
-        const ratio = ratioAlong(pipe, world);
-        if (store.mode === 'pipe') {
-          const inserted = actions.insertOnLink(pipe.id, ratio, 'jonction');
-          if (!inserted?.node) return;
-          ghost = { fromId: inserted.node.id, x: world.x, y: world.y, kind: 'tuyau', tool: null };
-          canvas.setPointerCapture(event.pointerId);
-          store.notify();
-          return;
-        }
-        actions.insertOnLink(pipe.id, ratio, store.activeTool);
+        actions.insertOnLink(pipe.id, ratioAlong(pipe, world), store.activeTool);
         return;
       }
       if (pipe) {
         store.select({ type: 'link', id: pipe.id });
+        return;
+      }
+      actions.placeComponent(world.x, world.y, store.activeTool);
+      return;
+    }
+
+    const node = hitNode(screen);
+    if (!node) {
+      const pipe = hitLink(screen);
+      if (pipe && pipe.kind === 'tuyau') {
+        const inserted = actions.insertOnLink(pipe.id, ratioAlong(pipe, world), 'jonction');
+        if (!inserted?.node) return;
+        ghost = { fromId: inserted.node.id, x: world.x, y: world.y, kind: 'tuyau', tool: null };
+        canvas.setPointerCapture(event.pointerId);
+        store.notify();
+        return;
+      }
+      if (pipe) {
+        ghost = { fromId: nearestPort(pipe, screen), x: world.x, y: world.y, kind: 'tuyau', tool: null };
+        canvas.setPointerCapture(event.pointerId);
+        store.notify();
         return;
       }
     }
@@ -209,8 +237,8 @@ export function createCanvasView(container, store, actions) {
       fromId: startNode.id,
       x: world.x,
       y: world.y,
-      kind: store.mode === 'pipe' ? 'tuyau' : store.mode,
-      tool: store.activeTool,
+      kind: 'tuyau',
+      tool: null,
     };
     canvas.setPointerCapture(event.pointerId);
     store.notify();
@@ -253,6 +281,12 @@ export function createCanvasView(container, store, actions) {
     const world = toWorld(screen.x, screen.y);
     const target = hitNode(screen);
     let targetId = target?.id ?? null;
+    if (!targetId) {
+      const component = hitLink(screen);
+      if (component && component.kind !== 'tuyau') {
+        targetId = nearestPort(component, screen);
+      }
+    }
     if (!targetId) {
       const created = actions.addNode(snap(world.x), snap(world.y));
       targetId = created.id;
@@ -460,7 +494,12 @@ export function createCanvasView(container, store, actions) {
       const selected = store.selection?.type === 'link' && store.selection.id === link.id;
       const color = resolvedColor(link);
       const result = results?.hydraulic?.links?.get(link.id);
-      const strokeWidth = link.kind === 'tuyau' ? Math.max(2.5, Math.min(9, link.dn / 14)) : 3;
+      const isPipe = link.kind === 'tuyau';
+      const distancePx = Math.hypot(b.x - a.x, b.y - a.y);
+      const symbolSize = Math.max(10, Math.min(15, distancePx * 0.3));
+      const bodyWidth = symbolSize * 2.9;
+      const bodyHeight = symbolSize * 2.2;
+      const strokeWidth = isPipe ? Math.max(2.5, Math.min(9, link.dn / 14)) : 2.4;
 
       context.save();
       context.lineCap = 'round';
@@ -479,10 +518,22 @@ export function createCanvasView(container, store, actions) {
       context.lineTo(b.x, b.y);
       context.stroke();
 
-      if (link.kind !== 'tuyau') {
-        drawSymbol(link.kind, a, b, color);
+      if (!isPipe) {
+        const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+        context.save();
+        context.translate(mid.x, mid.y);
+        context.rotate(Math.atan2(b.y - a.y, b.x - a.x));
+        roundedBox(-bodyWidth / 2, -bodyHeight / 2, bodyWidth, bodyHeight, 6);
+        context.fillStyle = '#ffffff';
+        context.fill();
+        context.globalAlpha = 0.5;
+        context.strokeStyle = color;
+        context.lineWidth = 1.4;
+        context.stroke();
+        context.restore();
+        drawSymbol(link.kind, a, b, color, symbolSize);
       }
-      if (result && Math.abs(result.massFlow) > 1e-6) {
+      if (result && Math.abs(result.massFlow) > 1e-6 && (isPipe || distancePx > 44)) {
         drawFlowArrow(a, b, result.massFlow > 0 ? 1 : -1, color);
       }
       if (store.showLabels !== false) {
@@ -492,10 +543,24 @@ export function createCanvasView(container, store, actions) {
     }
   }
 
-  function drawSymbol(kind, a, b, color) {
+  function roundedBox(x, y, w, h, radius) {
+    const r = Math.min(radius, w / 2, h / 2);
+    context.beginPath();
+    context.moveTo(x + r, y);
+    context.lineTo(x + w - r, y);
+    context.quadraticCurveTo(x + w, y, x + w, y + r);
+    context.lineTo(x + w, y + h - r);
+    context.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    context.lineTo(x + r, y + h);
+    context.quadraticCurveTo(x, y + h, x, y + h - r);
+    context.lineTo(x, y + r);
+    context.quadraticCurveTo(x, y, x + r, y);
+    context.closePath();
+  }
+
+  function drawSymbol(kind, a, b, color, size = 9) {
     const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
     const angle = Math.atan2(b.y - a.y, b.x - a.x);
-    const size = 9;
     context.save();
     context.translate(mid.x, mid.y);
     context.rotate(angle);
@@ -720,6 +785,18 @@ export function createCanvasView(container, store, actions) {
 
   function drawNodes() {
     const results = store.results;
+    const portNodes = new Set();
+    for (const link of store.project.links) {
+      if (link.kind === 'tuyau') continue;
+      portNodes.add(link.from);
+      portNodes.add(link.to);
+    }
+    const pipedNodes = new Set();
+    for (const link of store.project.links) {
+      if (link.kind !== 'tuyau') continue;
+      pipedNodes.add(link.from);
+      pipedNodes.add(link.to);
+    }
     for (const node of store.project.nodes) {
       const point = toScreen(node.x, node.y);
       const selected = store.selection?.type === 'node' && store.selection.id === node.id;
@@ -769,6 +846,11 @@ export function createCanvasView(container, store, actions) {
         context.rect(point.x - 7, point.y - 7, 14, 14);
         context.fill();
         context.stroke();
+      } else if (portNodes.has(node.id) && !pipedNodes.has(node.id) && !selected && !isHover) {
+        context.beginPath();
+        context.arc(point.x, point.y, 3, 0, Math.PI * 2);
+        context.fillStyle = '#94a3b8';
+        context.fill();
       } else {
         context.beginPath();
         context.arc(point.x, point.y, NODE_RADIUS, 0, Math.PI * 2);

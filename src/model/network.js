@@ -311,6 +311,27 @@ function inheritedPipeFields(link) {
   };
 }
 
+export const COMPONENT_SPAN = 0.8;
+
+export function placeComponent(project, position, kind, options = {}) {
+  if (!kind || kind === 'tuyau') return null;
+  const span = options.span ?? COMPONENT_SPAN;
+  const first = addNode(project, {
+    x: position.x - span / 2,
+    y: position.y,
+    z: position.z ?? 0,
+    type: 'jonction',
+  });
+  const second = addNode(project, {
+    x: position.x + span / 2,
+    y: position.y,
+    z: position.z ?? 0,
+    type: 'jonction',
+  });
+  const component = addLink(project, { kind, from: first.id, to: second.id, ...(options.linkDefaults ?? {}) });
+  return { kind, component, node: first, nodeAfter: second };
+}
+
 export function insertOnPipe(project, pipeId, ratio, options = {}) {
   const pipe = findLink(project, pipeId);
   if (!pipe || pipe.kind !== 'tuyau') return null;
@@ -326,7 +347,7 @@ export function insertOnPipe(project, pipeId, ratio, options = {}) {
 
   const kind = options.kind && options.kind !== 'tuyau' && options.kind !== 'jonction' ? options.kind : null;
   const t = Math.min(0.95, Math.max(0.05, Number.isFinite(ratio) ? ratio : 0.5));
-  const span = kind ? Math.min(options.span ?? 0.6, geometric * 0.3) : 0;
+  const span = kind ? Math.min(options.span ?? COMPONENT_SPAN, geometric * 0.5) : 0;
   const center = geometric * t;
   const firstEnd = Math.max(0.05 * geometric, center - span / 2);
   const secondStart = Math.min(0.95 * geometric, center + span / 2);

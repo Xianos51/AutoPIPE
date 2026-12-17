@@ -26,18 +26,20 @@ Ouvrir le panneau **Projet** (cliquer dans le vide du plan ou sur l'onglet de ga
 
 ### 2.1 Tuyaux et équipements
 
-Le schéma se construit comme un plan de tuyauterie classique : **on trace d'abord les tuyauteries, puis on implante les équipements dessus**.
+Un équipement est un **élément posable**, pas un tronçon de tuyau : il se pose d'un seul clic, librement ou dans une canalisation existante, et il est dessiné comme un symbole dans une boîte (jamais comme une longueur de tube).
 
-1. **Tracer la tuyauterie** : outil **Tuyau**, cliquer à l'endroit de départ et glisser jusqu'au point d'arrivée.
+1. **Poser un équipement** : choisir l'élément dans la palette (Pompe, Chaudière, Batterie froide, Vanne, Clapet, Échangeur, Terminal, Filtre, Réduction, Compensateur, Instrument), puis **un clic** sur le plan.
+   - Un clic **dans le vide** pose l'élément librement : il apparaît avec ses deux raccords, prêt à être relié.
+   - Un clic **sur une canalisation** l'insère dedans : le tronçon est coupé en deux et les deux morceaux conservent le DN, la série, le matériau, l'isolation et les supports.
+   - L'élément devient la sélection : le panneau de droite affiche ses propriétés.
+   - Un élément occupe 0,8 m entre ses deux raccords : c'est une commodité de dessin (et une longueur réelle pour les calculs), pas un tronçon de tube à saisir.
+2. **Tracer la tuyauterie** : outil **Tuyau**, cliquer à l'endroit de départ et glisser jusqu'au point d'arrivée.
+   - Un tuyau tracé jusqu'au **corps d'un élément** s'accroche automatiquement au raccord le plus proche.
    - Si l'on part d'un point existant, le tuyau s'y raccorde ; sinon un point est créé à chaque extrémité.
    - Pour repartir d'un tronçon déjà tracé, cliquer dessus : un point de piquage y est créé et le tracé continue.
-2. **Implanter un équipement** : choisir l'élément dans la palette (Pompe, Chaudière, Batterie froide, Vanne, Clapet, Échangeur, Terminal, Filtre, Réduction, Compensateur, Instrument) puis **cliquer sur le tronçon** à l'endroit voulu.
-   - Le tronçon est coupé en deux : les deux morceaux conservent le DN, la série, le matériau, l'isolation et les supports ; l'équipement est intercalé entre eux.
-   - L'équipement devient la sélection : le panneau de droite affiche ses propriétés.
-   - Cliquer-glisser entre deux points reste possible (l'élément est alors créé avec ses propres points).
 3. **Insérer un point** : outil **Point**, cliquer sur un tronçon pour le couper à la position exacte (piquage, changement de direction).
 
-La palette affiche en permanence ce rappel sous les boutons, et l'étiquette au-dessus du plan indique l'outil actif (« Implanter : Vanne — cliquez sur un tronçon »).
+La palette affiche en permanence ce rappel sous les boutons, et l'étiquette au-dessus du plan indique l'outil actif (« Poser : Vanne — cliquez sur le plan ou sur un tronçon »).
 
 ### 2.2 Conditions aux limites
 

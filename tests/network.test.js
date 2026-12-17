@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createProject, addNode, addLink, createDemoProject, findLink, insertOnPipe } from '../src/model/network.js';
+import { createProject, addNode, addLink, createDemoProject, findLink, insertOnPipe, placeComponent, COMPONENT_SPAN } from '../src/model/network.js';
 import { runCalculation } from '../src/engine/index.js';
 
 function straightLine() {
@@ -72,4 +72,33 @@ test('un réseau avec élément inséré reste calculable', () => {
   const withValve = runCalculation(project);
   assert.ok(withValve.ok, 'le calcul converge après insertion');
   assert.ok(withValve.hydraulic.links.get(pipe.id).massFlow > 0, 'le premier tronçon reste parcouru par le débit');
+});
+
+test('un élément se pose librement, indépendamment d’un tuyau', () => {
+  const project = createProject();
+  const placed = placeComponent(project, { x: 4, y: 2 }, 'chaudiere');
+
+  assert.equal(placed.component.kind, 'chaudiere');
+  assert.equal(project.links.filter((link) => link.kind === 'tuyau').length, 0, 'aucun tuyau n’est créé');
+  assert.equal(project.nodes.length, 2, 'l’élément a deux ports');
+  const first = project.nodes.find((node) => node.id === placed.node.id);
+  const second = project.nodes.find((node) => node.id === placed.nodeAfter.id);
+  assert.ok(Math.abs(Math.hypot(second.x - first.x, second.y - first.y) - COMPONENT_SPAN) < 1e-9);
+  assert.ok(Math.abs((first.y + second.y) / 2 - 2) < 1e-9, 'l’élément est centré sur le point cliqué');
+});
+
+test('un élément posé librement devient calculable une fois raccordé', () => {
+  const project = createProject();
+  const tank = addNode(project, { type: 'reservoir', level: 6, x: 0, y: 0 });
+  const drain = addNode(project, { type: 'terminal', massFlow: 1, x: 8, y: 0 });
+  const placed = placeComponent(project, { x: 4, y: 0 }, 'vanne', {
+    linkDefaults: { valve: { kv: 40, opening: 100, characteristic: 'lineaire' } },
+  });
+  addLink(project, { kind: 'tuyau', from: tank.id, to: placed.node.id, dn: 50 });
+  addLink(project, { kind: 'tuyau', from: placed.nodeAfter.id, to: drain.id, dn: 50 });
+
+  const result = runCalculation(project);
+  assert.ok(result.ok, 'le calcul converge');
+  const valve = result.hydraulic.links.get(placed.component.id);
+  assert.ok(Math.abs(Math.abs(valve.massFlow) - 1) < 1e-3, 'le débit traverse l’élément inséré');
 });
