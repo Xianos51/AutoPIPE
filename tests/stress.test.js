@@ -100,6 +100,21 @@ test('la démonstration produit des vérifications cohérentes', () => {
     }
   }
   assert.ok(['conforme', 'réserves', 'non-conforme'].includes(calculation.diagnostics.status));
+  assert.ok(
+    calculation.diagnostics.items.some((item) => item.code === 'B313_DUREE' || item.code === 'B313_CONFORME'),
+    'les vérifications B31.3 remontent dans le diagnostic',
+  );
+});
+
+test('une chaudière sans puissance de chauffe est signalée', () => {
+  const project = createDemoProject();
+  const boiler = project.links.find((link) => link.kind === 'chaudiere');
+  boiler.exchanger.duty = 0;
+  const calculation = runCalculation(project);
+  assert.ok(
+    calculation.diagnostics.items.some((item) => item.code === 'CHAUDIERE_PUISSANCE'),
+    'le diagnostic signale la puissance de chauffe invalide',
+  );
 });
 
 test('une pression excessive met le tuyau en non-conformité', () => {

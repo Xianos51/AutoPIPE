@@ -410,7 +410,7 @@ function finalize(project, nodes, nodeIndex, elements, pressures, injections, fi
       result.kv = element.valve.kvEffective;
       result.opening = element.valve.opening * 100;
     }
-    if (element.kind === 'echangeur') {
+    if (element.kind === 'echangeur' || element.kind === 'chaudiere') {
       result.exchanger = element.exchanger;
     }
     if (element.kind === 'terminal') {

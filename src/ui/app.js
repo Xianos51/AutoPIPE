@@ -2,22 +2,24 @@ import { createStore } from './state.js';
 import { createCanvasView } from './canvas.js';
 import { createInspector } from './inspector.js';
 import { renderDiagnostics, renderResults, renderCalculationNote, renderStatusBadge, renderEmptyCanvasHint } from './panels.js';
-import { addNode, addLink, removeNode, removeLink, findLink, findNode, LINK_KINDS, supportSpacingDefault } from '../model/network.js';
+import { addNode, addLink, removeNode, removeLink, findLink, findNode, insertOnPipe, LINK_KINDS, supportSpacingDefault } from '../model/network.js';
 import { exportProjectFile, readProjectFile, exportCsv } from '../io/project.js';
 import { openReport } from '../io/report.js';
 import { importPdfFile } from '../pdf/import.js';
 
 const LINK_TOOLS = [
-  { id: 'tuyau', label: 'Tuyau', icon: '━' },
-  { id: 'pompe', label: 'Pompe', icon: 'Ⓟ' },
-  { id: 'vanne', label: 'Vanne', icon: '⧖' },
-  { id: 'clapet', label: 'Clapet', icon: '▷' },
-  { id: 'echangeur', label: 'Échangeur', icon: '≋' },
-  { id: 'terminal', label: 'Terminal', icon: '▤' },
-  { id: 'filtre', label: 'Filtre', icon: '◇' },
-  { id: 'reduction', label: 'Réduction', icon: '◁' },
-  { id: 'compensateur', label: 'Compensateur', icon: '〰' },
-  { id: 'instrument', label: 'Instrument', icon: 'Ⓘ' },
+  { id: 'tuyau', label: 'Tuyau', icon: '━', kind: 'tuyau' },
+  { id: 'pompe', label: 'Pompe', icon: 'Ⓟ', kind: 'pompe' },
+  { id: 'chaudiere', label: 'Chaudière', icon: '♨', kind: 'chaudiere' },
+  { id: 'batterie', label: 'Batterie froide', icon: '❄', kind: 'echangeur', defaults: { exchanger: { duty: -18000, designFlow: 2, designDrop: 12000 } } },
+  { id: 'echangeur', label: 'Échangeur', icon: '≋', kind: 'echangeur' },
+  { id: 'terminal', label: 'Terminal', icon: '▤', kind: 'terminal' },
+  { id: 'vanne', label: 'Vanne', icon: '⧖', kind: 'vanne' },
+  { id: 'clapet', label: 'Clapet', icon: '▷', kind: 'clapet' },
+  { id: 'filtre', label: 'Filtre', icon: '◇', kind: 'filtre' },
+  { id: 'reduction', label: 'Réduction', icon: '◁', kind: 'reduction' },
+  { id: 'compensateur', label: 'Compensateur', icon: '〰', kind: 'compensateur' },
+  { id: 'instrument', label: 'Instrument', icon: 'Ⓘ', kind: 'instrument' },
 ];
 
 const NODE_TOOLS = [
@@ -63,16 +65,42 @@ const actions = {
     store.emit();
     return node;
   },
-  addLink: (fromId, toId, kind) => {
+  addLink: (fromId, toId, kind, toolId = null) => {
     store.inspectorDirty = true;
     store.pushHistory();
-    const link = addLink(store.project, { kind, from: fromId, to: toId, ...defaultsForKind(kind) });
+    const defaults = toolDefaults(toolId) ?? defaultsForKind(kind);
+    const link = addLink(store.project, { kind, from: fromId, to: toId, ...defaults });
     link.name = `${labelForKind(kind)} ${link.id}`;
     store.selection = { type: 'link', id: link.id };
     store.results = null;
     store.dirty = true;
     store.emit();
     return link;
+  },
+  insertOnLink: (linkId, ratio, toolId = null) => {
+    if (!findLink(store.project, linkId)) return null;
+    const tool = toolById(toolId);
+    const kind = tool && tool.kind !== 'tuyau' ? tool.kind : 'jonction';
+    store.inspectorDirty = true;
+    store.pushHistory();
+    const result = insertOnPipe(store.project, linkId, ratio, {
+      kind,
+      linkDefaults: kind === 'jonction' ? undefined : toolDefaults(toolId) ?? defaultsForKind(kind),
+    });
+    if (!result) {
+      store.history.pop();
+      return null;
+    }
+    if (result.component) {
+      result.component.name = `${labelForKind(result.component.kind)} ${result.component.id}`;
+      store.selection = { type: 'link', id: result.component.id };
+    } else if (result.node) {
+      store.selection = { type: 'node', id: result.node.id };
+    }
+    store.results = null;
+    store.dirty = true;
+    store.emit();
+    return result;
   },
   beginNodeMove: () => {
     dragSnapshot = store.snapshot();
@@ -198,6 +226,21 @@ function labelForKind(kind) {
   return LINK_KINDS.find((entry) => entry.value === kind)?.label ?? kind;
 }
 
+function toolDefaults(toolId) {
+  const tool = [...LINK_TOOLS, ...NODE_TOOLS].find((entry) => entry.id === toolId);
+  return tool?.defaults ?? null;
+}
+
+function toolById(toolId) {
+  return [...LINK_TOOLS, ...NODE_TOOLS].find((entry) => entry.id === toolId) ?? null;
+}
+
+function modeForTool(tool) {
+  if (!tool) return 'select';
+  if (tool.kind === 'node') return 'node';
+  return tool.kind === 'tuyau' ? 'pipe' : tool.kind;
+}
+
 function defaultsForKind(kind) {
   switch (kind) {
     case 'tuyau':
@@ -208,6 +251,8 @@ function defaultsForKind(kind) {
       return { valve: { kv: 40, opening: 100, characteristic: 'lineaire' } };
     case 'clapet':
       return { valve: { kv: 60, opening: 100, characteristic: 'lineaire' } };
+    case 'chaudiere':
+      return { exchanger: { duty: 24000, designFlow: 2, designDrop: 8000 } };
     case 'echangeur':
       return { exchanger: { duty: 20000, designFlow: 2, designDrop: 15000 } };
     case 'terminal':
@@ -247,12 +292,12 @@ const canvasView = createCanvasView(elements.canvasWrapper, store, actions);
 
 function renderPalette() {
   const linkButtons = LINK_TOOLS.map(
-    (tool) => `<button class="palette-button ${activeToolMatch(tool.id) ? 'active' : ''}" data-tool="${tool.id}" data-tool-kind="link">
+    (tool) => `<button class="palette-button ${activeToolMatch(tool) ? 'active' : ''}" data-tool="${tool.id}" data-tool-kind="link">
       <span class="palette-icon">${tool.icon}</span><span>${tool.label}</span>
     </button>`,
   );
   const nodeButtons = NODE_TOOLS.map(
-    (tool) => `<button class="palette-button ${activeToolMatch(`node:${tool.id}`) ? 'active' : ''}" data-tool="${tool.id}" data-tool-kind="node">
+    (tool) => `<button class="palette-button ${activeToolMatch({ ...tool, kind: 'node' }) ? 'active' : ''}" data-tool="${tool.id}" data-tool-kind="node">
       <span class="palette-icon">${tool.icon}</span><span>${tool.label}</span>
     </button>`,
   );
@@ -265,10 +310,10 @@ function renderPalette() {
   `;
 }
 
-function activeToolMatch(id) {
-  if (id.startsWith('node:')) return store.mode === 'node' && store.activeTool === id.slice(5);
-  if (id === 'tuyau') return store.mode === 'pipe';
-  return store.mode === id;
+function activeToolMatch(tool) {
+  if (!tool) return false;
+  if (tool.kind === 'node') return store.mode === 'node' && store.activeTool === tool.id;
+  return store.activeTool === tool.id && store.mode === modeForTool(tool);
 }
 
 elements.palette.addEventListener('click', (event) => {
@@ -279,10 +324,8 @@ elements.palette.addEventListener('click', (event) => {
     store.setMode('select');
   } else if (toolKind === 'node') {
     store.setMode('node', tool);
-  } else if (tool === 'tuyau') {
-    store.setMode('pipe', 'tuyau');
   } else {
-    store.setMode(tool, tool);
+    store.setMode(modeForTool(toolById(tool)), tool);
   }
   renderPalette();
   elements.modeLabel.textContent = modeLabel();
@@ -293,7 +336,8 @@ function modeLabel() {
   if (store.mode === 'node') return `Placer : ${NODE_TOOLS.find((entry) => entry.id === store.activeTool)?.label ?? 'point'}`;
   if (store.mode === 'support') return `Support : ${store.activeTool ?? 'patin'}`;
   if (store.mode === 'pipe') return 'Tracer un tuyau';
-  return `Placer : ${labelForKind(store.activeTool ?? store.mode)}`;
+  const tool = toolById(store.activeTool);
+  return `Implanter : ${tool?.label ?? labelForKind(store.mode)} — cliquez sur un tronçon`;
 }
 
 function renderTabs() {

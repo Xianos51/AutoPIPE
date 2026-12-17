@@ -108,6 +108,8 @@ avec `h_int ≈ 350 W/(m²·K)` (convection forcée), `h_ext ≈ 9 W/(m²·K)` (
 ### 3.2 Échangeurs, terminaux et pompes
 
 - Échangeur et terminal : `T_sortie = T_entrée + P/(ṁ·cp)`, avec `P` la puissance échangée (positive = apport au fluide).
+- Chaudière / source de chaleur : même loi qu'un échangeur à puissance imposée (`P > 0`), avec une résistance hydraulique donnée par le débit et la perte de charge nominaux. Une puissance nulle ou négative est bloquante et signalée par le diagnostic.
+- Batterie froide : échangeur à puissance négative (`P < 0`), utilisée pour refroidir l'eau glacée.
 - Pompe : échauffement par les pertes internes `P_pertes = P_arbre·(1 − η)`.
 
 ### 3.3 Mélange aux nœuds

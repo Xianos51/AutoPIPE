@@ -288,12 +288,13 @@ function renderLink(link, project, system, store) {
     `);
   }
 
-  if (link.kind === 'echangeur') {
+  if (link.kind === 'echangeur' || link.kind === 'chaudiere') {
     const exchanger = link.exchanger ?? {};
+    const isBoiler = link.kind === 'chaudiere';
     sections.push(`
       <section class="panel-section">
-        <h4>Échangeur / batterie</h4>
-        ${field('Puissance échangée', quantityInput('exchanger.duty', 'power', exchanger.duty ?? 0, system, { digits: 2 }), 'Positive si le fluide est réchauffé (chaudière), négative si refroidi.')}
+        <h4>${isBoiler ? 'Chaudière / source de chaleur' : 'Échangeur / batterie'}</h4>
+        ${field(isBoiler ? 'Puissance de chauffe' : 'Puissance échangée', quantityInput('exchanger.duty', 'power', exchanger.duty ?? 0, system, { digits: 2 }), isBoiler ? 'Puissance apportée au fluide (positive).' : 'Positive si le fluide est réchauffé, négative s’il est refroidi.')}
         <div class="field-row">
           ${field('Débit nominal', quantityInput('exchanger.designFlow', 'flowVolume', exchanger.designFlow ?? 0, system, { digits: 2 }))}
           ${field('ΔP nominal', quantityInput('exchanger.designDrop', 'pressureKpa', exchanger.designDrop ?? 0, system, { digits: 1 }))}

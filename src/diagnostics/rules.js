@@ -88,6 +88,40 @@ export function runDiagnostics(context) {
     }
   }
 
+  for (const link of project.links.filter((entry) => entry.kind === 'chaudiere')) {
+    const duty = Number(link.exchanger?.duty) || 0;
+    if (duty <= 0) {
+      push(
+        'erreur',
+        'CHAUDIERE_PUISSANCE',
+        `Puissance de chauffe invalide : ${link.name}`,
+        'Une chaudière doit apporter de la chaleur au fluide (puissance positive).',
+        { type: 'link', id: link.id },
+        'Saisissez une puissance positive en kW, ou utilisez un échangeur pour un refroidissement.',
+      );
+    }
+    if (!(Number(link.exchanger?.designFlow) > 0) || !(Number(link.exchanger?.designDrop) > 0)) {
+      push(
+        'avertissement',
+        'CHAUDIERE_HYDRAULIQUE',
+        `Perte de charge non renseignée : ${link.name}`,
+        'Le débit et la perte de charge nominaux sont nécessaires pour répartir les débits.',
+        { type: 'link', id: link.id },
+      );
+    }
+  }
+
+  if (project.links.some((entry) => entry.kind === 'chaudiere') === false && terminalLinks.some((entry) => (Number(entry.terminal?.duty) || 0) < 0)) {
+    push(
+      'avertissement',
+      'AUCUNE_CHAUDIERE',
+      'Aucune source de chaleur déclarée',
+      'Des terminaux émettent de la chaleur mais aucun élément n’en produit : le bilan thermique sera déséquilibré.',
+      { type: 'project' },
+      'Ajoutez une chaudière (palette « Chaudière ») avec sa puissance.',
+    );
+  }
+
   for (const link of terminalLinks) {
     const terminal = link.terminal ?? {};
     if (!(Number(terminal.designFlow) > 0) || !(Number(terminal.designDrop) > 0)) {
@@ -314,7 +348,7 @@ export function runDiagnostics(context) {
     }
     const terminalDuty = terminalLinks.reduce((sum, link) => sum + Math.abs(Number(link.terminal?.duty) || 0), 0);
     const sourceDuty = project.links
-      .filter((link) => link.kind === 'echangeur')
+      .filter((link) => link.kind === 'echangeur' || link.kind === 'chaudiere')
       .reduce((sum, link) => sum + Math.max(Number(link.exchanger?.duty) || 0, 0), 0);
     if (terminalDuty > 0 && sourceDuty > 0) {
       const gap = Math.abs(terminalDuty - sourceDuty) / Math.max(terminalDuty, sourceDuty);

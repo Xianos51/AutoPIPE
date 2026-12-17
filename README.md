@@ -54,7 +54,9 @@ Aucune installation n'est requise sur le poste de travail : un navigateur récen
 | Action | Geste |
 | --- | --- |
 | Tracer un tuyau | Palette → **Tuyau**, puis cliquer-glisser d'un point à un autre (un point est créé automatiquement) |
-| Placer un équipement | Palette → **Pompe / Vanne / Échangeur…**, puis cliquer-glisser entre deux points |
+| Implanter un équipement sur un tronçon | Palette → **Pompe / Chaudière / Vanne / Échangeur…**, puis cliquer sur le tronçon : il est coupé en deux et l'équipement prend sa place (le tronçon hérite du DN, du matériau et de l'isolation) |
+| Insérer un point sur un tronçon | Palette → **Point**, puis cliquer sur le tronçon : il est coupé en deux au point cliqué |
+| Repartir d'un tronçon existant | Palette → **Tuyau**, puis cliquer sur un tronçon pour y créer le point de départ et glisser |
 | Placer un point | Palette → **Point / Bâche / Source / Rejet**, puis cliquer sur le plan |
 | Déplacer un point | Outil **Sélection**, glisser le point (aimantation au demi-mètre) |
 | Modifier un élément | Cliquer dessus : le panneau de droite affiche ses propriétés |
@@ -80,7 +82,7 @@ Les PDF purement scannés (images) ne contiennent pas de tracés vectoriels : l'
 ### Édition du schéma
 
 - Planche de dessin vectorielle avec grille, aimantation, zoom et déplacement.
-- Catalogue d'éléments : tuyau, pompe centrifuge, vanne (linéaire ou égal pourcentage), clapet anti-retour, échangeur/batterie, terminal (radiateur, ventilo-convecteur), filtre, réduction, compensateur, instrument.
+- Catalogue d'éléments : tuyau, pompe centrifuge, chaudière / source de chaleur (puissance de chauffe imposée), batterie froide, vanne (linéaire ou égal pourcentage), clapet anti-retour, échangeur, terminal (radiateur, ventilo-convecteur), filtre, réduction, compensateur, instrument.
 - Points remarquables : jonction, réservoir/bâche (niveau + pression de surface), source réseau, rejet atmosphérique, terminal à débit imposé.
 - Supportage : ancrage, guide, butée axiale, patin, suspente, support à ressort, avec position relative sur le tuyau.
 - Catalogue de singularités avec coefficients K (coudes, tés, réductions, vannes, filtres, entrées/sorties de réservoir…).

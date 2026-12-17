@@ -99,7 +99,7 @@ export function solveThermal(project, hydraulic, options = {}) {
         } else {
           outletTemperature = upstreamTemperature;
         }
-      } else if (link.kind === 'echangeur') {
+      } else if (link.kind === 'echangeur' || link.kind === 'chaudiere') {
         const duty = Number(link.exchanger?.duty) || 0;
         if (massFlow > 1e-6) {
           outletTemperature = upstreamTemperature + duty / (massFlow * cp);
@@ -189,7 +189,7 @@ export function solveThermal(project, hydraulic, options = {}) {
     const entry = decoratedLinks.get(link.id);
     if (!entry) continue;
     if (link.kind === 'tuyau') totalHeatLoss += Math.max(entry.heatLoss, 0);
-    if (link.kind === 'echangeur') suppliedHeat += Math.max(Number(link.exchanger?.duty) || 0, 0);
+    if (link.kind === 'echangeur' || link.kind === 'chaudiere') suppliedHeat += Math.max(Number(link.exchanger?.duty) || 0, 0);
     if (link.kind === 'terminal') deliveredHeat += Math.abs(Number(link.terminal?.duty) || 0);
   }
 

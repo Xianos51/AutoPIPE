@@ -303,6 +303,13 @@ button:hover {
   color: var(--accent);
 }
 
+.palette-hint {
+  margin: 10px 0 0;
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
 .palette-icon {
   font-size: 15px;
   line-height: 1;

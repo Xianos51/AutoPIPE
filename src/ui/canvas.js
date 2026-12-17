@@ -8,6 +8,7 @@ const KIND_COLORS = {
   vanne: '#b45309',
   clapet: '#7c3aed',
   echangeur: '#be123c',
+  chaudiere: '#b91c1c',
   terminal: '#c2410c',
   filtre: '#475569',
   reduction: '#64748b',
@@ -42,7 +43,14 @@ export function createCanvasView(container, store, actions) {
     draw();
   };
 
-  const observer = new ResizeObserver(resize);
+  let initialFitPending = true;
+  const observer = new ResizeObserver(() => {
+    resize();
+    if (initialFitPending && width > 0 && height > 0) {
+      initialFitPending = false;
+      fitView();
+    }
+  });
   observer.observe(container);
 
   const toScreen = (x, y) => ({
@@ -95,6 +103,18 @@ export function createCanvasView(container, store, actions) {
 
   const snap = (value) => Math.round(value / GRID_MINOR) * GRID_MINOR;
 
+  const ratioAlong = (link, world) => {
+    const nodes = new Map(store.project.nodes.map((node) => [node.id, node]));
+    const from = nodes.get(link.from);
+    const to = nodes.get(link.to);
+    if (!from || !to) return 0.5;
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const lengthSquared = dx * dx + dy * dy;
+    if (lengthSquared < 1e-6) return 0.5;
+    return ((world.x - from.x) * dx + (world.y - from.y) * dy) / lengthSquared;
+  };
+
   const selectAt = (event) => {
     const screen = pointerPosition(event);
     const node = hitNode(screen);
@@ -131,7 +151,16 @@ export function createCanvasView(container, store, actions) {
     }
 
     if (store.mode === 'node') {
-      const node = actions.addNode(snap(world.x), snap(world.y));
+      const hovered = hitNode(screen);
+      if (!hovered && (store.activeTool ?? 'jonction') === 'jonction') {
+        const pipe = hitLink(screen);
+        if (pipe && pipe.kind === 'tuyau') {
+          const inserted = actions.insertOnLink(pipe.id, ratioAlong(pipe, world), 'jonction');
+          if (inserted?.node) store.select({ type: 'node', id: inserted.node.id });
+          return;
+        }
+      }
+      const node = actions.addNode(snap(world.x), snap(world.y), store.activeTool ?? 'jonction');
       store.select({ type: 'node', id: node.id });
       return;
     }
@@ -155,8 +184,34 @@ export function createCanvasView(container, store, actions) {
     }
 
     const node = hitNode(screen);
+    if (!node) {
+      const pipe = hitLink(screen);
+      if (pipe && pipe.kind === 'tuyau') {
+        const ratio = ratioAlong(pipe, world);
+        if (store.mode === 'pipe') {
+          const inserted = actions.insertOnLink(pipe.id, ratio, 'jonction');
+          if (!inserted?.node) return;
+          ghost = { fromId: inserted.node.id, x: world.x, y: world.y, kind: 'tuyau', tool: null };
+          canvas.setPointerCapture(event.pointerId);
+          store.notify();
+          return;
+        }
+        actions.insertOnLink(pipe.id, ratio, store.activeTool);
+        return;
+      }
+      if (pipe) {
+        store.select({ type: 'link', id: pipe.id });
+        return;
+      }
+    }
     const startNode = node ?? actions.addNode(snap(world.x), snap(world.y));
-    ghost = { fromId: startNode.id, x: world.x, y: world.y, kind: store.mode === 'pipe' ? 'tuyau' : store.activeTool };
+    ghost = {
+      fromId: startNode.id,
+      x: world.x,
+      y: world.y,
+      kind: store.mode === 'pipe' ? 'tuyau' : store.mode,
+      tool: store.activeTool,
+    };
     canvas.setPointerCapture(event.pointerId);
     store.notify();
   };
@@ -204,10 +259,11 @@ export function createCanvasView(container, store, actions) {
     }
     const fromId = ghost.fromId;
     const kind = ghost.kind ?? 'tuyau';
+    const tool = ghost.tool;
     ghost = null;
     hoverNode = null;
     if (fromId !== targetId) {
-      actions.addLink(fromId, targetId, kind);
+      actions.addLink(fromId, targetId, kind, tool);
     } else {
       store.notify();
     }
@@ -483,6 +539,18 @@ export function createCanvasView(container, store, actions) {
       context.moveTo(size * 0.4, -size * 0.8);
       context.lineTo(size * 0.4, size * 0.8);
       context.stroke();
+    } else if (kind === 'chaudiere') {
+      context.fillStyle = '#ffffff';
+      context.beginPath();
+      context.arc(0, 0, size * 1.15, 0, Math.PI * 2);
+      context.fill();
+      context.stroke();
+      context.beginPath();
+      context.moveTo(0, -size * 0.75);
+      context.quadraticCurveTo(size * 0.7, -size * 0.1, 0, size * 0.7);
+      context.quadraticCurveTo(-size * 0.7, -size * 0.1, 0, -size * 0.75);
+      context.fillStyle = color;
+      context.fill();
     } else if (kind === 'echangeur') {
       context.fillStyle = '#ffffff';
       context.beginPath();
@@ -773,6 +841,29 @@ export function createCanvasView(container, store, actions) {
     drawScaleBar();
   }
 
+  const fitView = () => {
+    const nodes = store.project.nodes;
+    const rect = container.getBoundingClientRect();
+    const viewWidth = width || rect.width;
+    const viewHeight = height || rect.height;
+    if (nodes.length === 0 || viewWidth <= 0 || viewHeight <= 0) return;
+    const xs = nodes.map((node) => node.x);
+    const ys = nodes.map((node) => node.y);
+    const minX = Math.min(...xs);
+    const maxX = Math.max(...xs);
+    const minY = Math.min(...ys);
+    const maxY = Math.max(...ys);
+    const padding = 70;
+    const scaleX = (viewWidth - padding * 2) / Math.max(maxX - minX, 1);
+    const scaleY = (viewHeight - padding * 2) / Math.max(maxY - minY, 1);
+    store.view.scale = Math.max(8, Math.min(90, Math.min(scaleX, scaleY)));
+    store.view.offsetX = padding + (viewWidth - padding * 2 - (maxX - minX) * store.view.scale) / 2 - minX * store.view.scale;
+    store.view.offsetY = padding + (viewHeight - padding * 2 - (maxY - minY) * store.view.scale) / 2 - minY * store.view.scale;
+    draw();
+  };
+
+  resize();
+
   const unsubscribe = store.subscribe(() => draw());
 
   return {
@@ -783,21 +874,8 @@ export function createCanvasView(container, store, actions) {
       canvas.remove();
     },
     fitToProject: () => {
-      const nodes = store.project.nodes;
-      if (nodes.length === 0) return;
-      const xs = nodes.map((node) => node.x);
-      const ys = nodes.map((node) => node.y);
-      const minX = Math.min(...xs);
-      const maxX = Math.max(...xs);
-      const minY = Math.min(...ys);
-      const maxY = Math.max(...ys);
-      const padding = 80;
-      const scaleX = (width - padding * 2) / Math.max(maxX - minX, 1);
-      const scaleY = (height - padding * 2) / Math.max(maxY - minY, 1);
-      store.view.scale = Math.max(6, Math.min(120, Math.min(scaleX, scaleY)));
-      store.view.offsetX = padding - minX * store.view.scale;
-      store.view.offsetY = padding - minY * store.view.scale;
-      draw();
+      initialFitPending = false;
+      fitView();
     },
     zoom: (factor) => {
       const center = { x: width / 2, y: height / 2 };

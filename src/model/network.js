@@ -18,6 +18,7 @@ export const LINK_KINDS = [
   { value: 'clapet', label: 'Clapet anti-retour', hydraulic: 'check', thermal: 'none', stress: false, color: '#7c3aed' },
   { value: 'echangeur', label: 'Échangeur / batterie', hydraulic: 'resistance', thermal: 'exchanger', stress: false, color: '#be123c' },
   { value: 'terminal', label: 'Terminal (radiateur, ventilo-convecteur)', hydraulic: 'terminal', thermal: 'terminal', stress: false, color: '#c2410c' },
+  { value: 'chaudiere', label: 'Chaudière / source de chaleur', hydraulic: 'resistance', thermal: 'exchanger', stress: false, color: '#b91c1c' },
   { value: 'filtre', label: 'Filtre / crépine', hydraulic: 'resistance', thermal: 'none', stress: false, color: '#475569' },
   { value: 'reduction', label: 'Réduction', hydraulic: 'resistance', thermal: 'none', stress: false, color: '#64748b' },
   { value: 'compensateur', label: 'Compensateur', hydraulic: 'resistance', thermal: 'none', stress: false, color: '#0891b2' },
@@ -140,6 +141,9 @@ export function createLink(overrides = {}) {
   }
   if (kind === 'echangeur') {
     base.exchanger = overrides.exchanger ?? { duty: 0, designFlow: 2, designDrop: 20000, effectiveness: null, secondaryTemperature: null };
+  }
+  if (kind === 'chaudiere') {
+    base.exchanger = overrides.exchanger ?? { duty: 24000, designFlow: 2, designDrop: 8000, effectiveness: null, secondaryTemperature: null };
   }
   if (kind === 'filtre' || kind === 'instrument' || kind === 'reduction' || kind === 'compensateur' || kind === 'vanne-regulatrice') {
     base.loss = overrides.loss ?? { k: 2.5, designFlow: 2, designDrop: null };
@@ -292,6 +296,100 @@ export function connectedLinks(project, nodeId) {
   return project.links.filter((link) => link.from === nodeId || link.to === nodeId);
 }
 
+function inheritedPipeFields(link) {
+  return {
+    dn: link.dn,
+    series: link.series,
+    schedule: link.schedule,
+    materialId: link.materialId,
+    roughnessOverride: link.roughnessOverride,
+    insulation: link.insulation ? JSON.parse(JSON.stringify(link.insulation)) : null,
+    ambientTemperature: link.ambientTemperature,
+    designPressure: link.designPressure,
+    designTemperature: link.designTemperature,
+    designPressureAllowance: link.designPressureAllowance,
+  };
+}
+
+export function insertOnPipe(project, pipeId, ratio, options = {}) {
+  const pipe = findLink(project, pipeId);
+  if (!pipe || pipe.kind !== 'tuyau') return null;
+  const from = findNode(project, pipe.from);
+  const to = findNode(project, pipe.to);
+  if (!from || !to) return null;
+
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const dz = to.z - from.z;
+  const geometric = Math.sqrt(dx * dx + dy * dy + dz * dz);
+  if (!(geometric > 0.01)) return null;
+
+  const kind = options.kind && options.kind !== 'tuyau' && options.kind !== 'jonction' ? options.kind : null;
+  const t = Math.min(0.95, Math.max(0.05, Number.isFinite(ratio) ? ratio : 0.5));
+  const span = kind ? Math.min(options.span ?? 0.6, geometric * 0.3) : 0;
+  const center = geometric * t;
+  const firstEnd = Math.max(0.05 * geometric, center - span / 2);
+  const secondStart = Math.min(0.95 * geometric, center + span / 2);
+  const unit = { x: dx / geometric, y: dy / geometric, z: dz / geometric };
+  const pointAt = (distance) => ({
+    x: from.x + unit.x * distance,
+    y: from.y + unit.y * distance,
+    z: from.z + unit.z * distance,
+  });
+
+  const inherited = inheritedPipeFields(pipe);
+  const override = Number(pipe.lengthOverride) > 0 ? Number(pipe.lengthOverride) : null;
+  const splitRatio = (distance) => distance / geometric;
+  const declaredSupports = (pipe.supports ?? []).map((support) => ({ ...support, station: Number(support.station) }));
+  const supportsBefore = declaredSupports
+    .filter((support) => support.station > 0 && support.station <= t)
+    .map((support) => ({ ...support, station: Math.min(0.95, support.station / t) }));
+  const supportsAfter = declaredSupports
+    .filter((support) => support.station > t && support.station < 1)
+    .map((support) => ({ ...support, station: Math.max(0.05, (support.station - t) / (1 - t)) }));
+
+  const originalTo = pipe.to;
+  const originalName = pipe.name;
+
+  const firstNode = addNode(project, { ...pointAt(kind ? firstEnd : center), type: 'jonction' });
+  const componentNode = kind ? addNode(project, { ...pointAt(secondStart), type: 'jonction' }) : null;
+
+  pipe.to = firstNode.id;
+  pipe.name = kind ? `${originalName} a` : originalName;
+  pipe.lengthOverride = override ? override * splitRatio(kind ? firstEnd : center) : null;
+  pipe.supports = supportsBefore;
+
+  const second = addLink(project, {
+    ...inherited,
+    kind: 'tuyau',
+    from: (componentNode ?? firstNode).id,
+    to: originalTo,
+    name: `${originalName} b`,
+    lengthOverride: override ? override * (1 - splitRatio(kind ? secondStart : center)) : null,
+    supports: supportsAfter,
+    extraK: 0,
+    fittings: [],
+  });
+
+  const component = kind
+    ? addLink(project, {
+        kind,
+        from: firstNode.id,
+        to: componentNode.id,
+        ...(options.linkDefaults ?? {}),
+      })
+    : null;
+
+  return {
+    kind: kind ?? 'jonction',
+    pipe,
+    second,
+    component,
+    node: firstNode,
+    nodeAfter: componentNode,
+  };
+}
+
 export function totalPipeLength(project) {
   const nodes = projectIndex(project).nodes;
   return project.links
@@ -347,8 +445,8 @@ export function createDemoProject() {
   });
   pipe(refoulement, departChaudiere, 65, { fittings: [{ id: 'coude-90-long', count: 2 }, { id: 'vanne-sphere', count: 1 }] });
   addLink(project, {
-    kind: 'echangeur',
-    name: 'Chaudière',
+    kind: 'chaudiere',
+    name: 'Chaudière 45 kW',
     from: departChaudiere.id,
     to: sortieChaudiere.id,
     exchanger: { duty: 45000, designFlow: 2.0, designDrop: 6000 },

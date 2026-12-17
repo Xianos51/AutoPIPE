@@ -91,7 +91,7 @@ test('le calcul thermique conserve l’énergie entre chaudière et radiateurs',
   assert.equal(hydraulic.converged, true);
   const thermal = solveThermal(project, hydraulic, { propertyAt });
   assert.equal(thermal.converged, true);
-  const boiler = project.links.find((link) => link.kind === 'echangeur');
+  const boiler = project.links.find((link) => link.kind === 'chaudiere' || link.kind === 'echangeur');
   const radiators = project.links.filter((link) => link.kind === 'terminal');
   const boilerDuty = Math.abs(boiler.exchanger.duty);
   const radiatorDuty = radiators.reduce((sum, link) => sum + Math.abs(link.terminal.duty), 0);
@@ -102,6 +102,19 @@ test('le calcul thermique conserve l’énergie entre chaudière et radiateurs',
   const delta = supply - returnTemperature;
   const expected = boilerDuty / (Math.abs([...hydraulic.links.values()].find((entry) => entry.kind === 'pompe').massFlow) * 4190);
   assert.ok(Math.abs(delta - expected) / expected < 0.9, `écart de température ${delta.toFixed(1)} K cohérent`);
+});
+
+test('une chaudière est une source de chaleur reconnue', () => {
+  const project = createDemoProject();
+  const boiler = project.links.find((link) => link.kind === 'chaudiere');
+  assert.ok(boiler, 'la démonstration contient une chaudière');
+  const propertyAt = createPropertyFunction(project);
+  const hydraulic = solveHydraulics(project, { propertyAt });
+  const thermal = solveThermal(project, hydraulic, { propertyAt });
+  assert.ok(Math.abs(thermal.suppliedHeat - 45000) < 1, `chaleur fournie ${thermal.suppliedHeat} W`);
+  const upstream = thermal.links.get(boiler.id).upstreamTemperature;
+  const downstream = thermal.links.get(boiler.id).outletTemperature;
+  assert.ok(downstream > upstream, 'le fluide est réchauffé dans la chaudière');
 });
 
 test('un tuyau non isolé perd plus de chaleur qu’un tuyau isolé', () => {

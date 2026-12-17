@@ -267,7 +267,7 @@ export function buildElements(project, options) {
         base.previousFlow = result.q;
         return { ...result, resistance };
       };
-    } else if (link.kind === 'echangeur') {
+    } else if (link.kind === 'echangeur' || link.kind === 'chaudiere') {
       const exchanger = link.exchanger ?? {};
       const designFlow = Math.max(Number(exchanger.designFlow) || 0, 0);
       const designDrop = Math.max(Number(exchanger.designDrop) || 0, 0);

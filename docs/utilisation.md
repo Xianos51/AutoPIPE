@@ -26,11 +26,18 @@ Ouvrir le panneau **Projet** (cliquer dans le vide du plan ou sur l'onglet de ga
 
 ### 2.1 Tuyaux et équipements
 
-1. Choisir un outil dans la **palette** (Tuyau, Pompe, Vanne, Échangeur, Terminal…).
-2. Cliquer sur le plan à l'endroit de départ, glisser jusqu'au point d'arrivée, relâcher.
-   - Si l'on part d'un point existant, le tuyau s'y raccorde.
-   - Sinon, un point est créé automatiquement aux deux extrémités.
-3. Le nouvel élément est sélectionné : le panneau de droite affiche ses propriétés.
+Le schéma se construit comme un plan de tuyauterie classique : **on trace d'abord les tuyauteries, puis on implante les équipements dessus**.
+
+1. **Tracer la tuyauterie** : outil **Tuyau**, cliquer à l'endroit de départ et glisser jusqu'au point d'arrivée.
+   - Si l'on part d'un point existant, le tuyau s'y raccorde ; sinon un point est créé à chaque extrémité.
+   - Pour repartir d'un tronçon déjà tracé, cliquer dessus : un point de piquage y est créé et le tracé continue.
+2. **Implanter un équipement** : choisir l'élément dans la palette (Pompe, Chaudière, Batterie froide, Vanne, Clapet, Échangeur, Terminal, Filtre, Réduction, Compensateur, Instrument) puis **cliquer sur le tronçon** à l'endroit voulu.
+   - Le tronçon est coupé en deux : les deux morceaux conservent le DN, la série, le matériau, l'isolation et les supports ; l'équipement est intercalé entre eux.
+   - L'équipement devient la sélection : le panneau de droite affiche ses propriétés.
+   - Cliquer-glisser entre deux points reste possible (l'élément est alors créé avec ses propres points).
+3. **Insérer un point** : outil **Point**, cliquer sur un tronçon pour le couper à la position exacte (piquage, changement de direction).
+
+La palette affiche en permanence ce rappel sous les boutons, et l'étiquette au-dessus du plan indique l'outil actif (« Implanter : Vanne — cliquez sur un tronçon »).
 
 ### 2.2 Conditions aux limites
 
