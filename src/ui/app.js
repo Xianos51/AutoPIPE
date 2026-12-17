@@ -1,8 +1,8 @@
 import { createStore } from './state.js';
 import { createCanvasView } from './canvas.js';
 import { createInspector } from './inspector.js';
-import { renderDiagnostics, renderResults, renderCalculationNote, renderStatusBadge, renderEmptyCanvasHint } from './panels.js';
-import { addNode, addLink, removeNode, removeLink, findLink, findNode, insertOnPipe, placeComponent, LINK_KINDS, supportSpacingDefault } from '../model/network.js';
+import { renderDiagnostics, renderResults, renderCalculationNote, renderStatusBadge, renderEmptyCanvasHint, renderHelp } from './panels.js';
+import { addNode, addLink, removeNode, removeLink, findLink, findNode, insertOnPipe, placeComponent, LINK_KINDS, supportSpacingDefault, BOILER_VARIANTS, EMITTER_VARIANTS } from '../model/network.js';
 import { exportProjectFile, readProjectFile, exportCsv } from '../io/project.js';
 import { openReport } from '../io/report.js';
 import { importPdfFile } from '../pdf/import.js';
@@ -13,7 +13,7 @@ const LINK_TOOLS = [
   { id: 'chaudiere', label: 'Chaudière', icon: '♨', kind: 'chaudiere' },
   { id: 'batterie', label: 'Batterie froide', icon: '❄', kind: 'echangeur', defaults: { exchanger: { duty: -18000, designFlow: 2, designDrop: 12000 } } },
   { id: 'echangeur', label: 'Échangeur', icon: '≋', kind: 'echangeur' },
-  { id: 'terminal', label: 'Terminal', icon: '▤', kind: 'terminal' },
+  { id: 'terminal', label: 'Émetteur', icon: '▤', kind: 'terminal' },
   { id: 'vanne', label: 'Vanne', icon: '⧖', kind: 'vanne' },
   { id: 'clapet', label: 'Clapet', icon: '▷', kind: 'clapet' },
   { id: 'filtre', label: 'Filtre', icon: '◇', kind: 'filtre' },
@@ -98,6 +98,7 @@ const actions = {
     store.results = null;
     store.dirty = true;
     store.emit();
+    toast(`${tool.label} posé : raccordez ses deux ports (petits cercles) avec l’outil Tuyau, ou glisser un port pour l’orienter.`);
     return result;
   },
   insertOnLink: (linkId, ratio, toolId = null) => {
@@ -118,6 +119,7 @@ const actions = {
       const label = toolById(toolId)?.label ?? labelForKind(result.component.kind);
       result.component.name = `${label} ${result.component.id}`;
       store.selection = { type: 'link', id: result.component.id };
+      toast(`${label} inséré sur le tronçon : le tuyau a été coupé en deux.`);
     } else if (result.node) {
       store.selection = { type: 'node', id: result.node.id };
     }
@@ -184,10 +186,12 @@ const actions = {
   },
   setPath: (path, value) => {
     store.pushHistory();
-    applyPath(store.project, path, value);
-    if (path === 'settings.autoSupportSpacing' || path.startsWith('settings') || path.startsWith('meta')) {
-      store.results = null;
-    }
+    const selection = store.selection;
+    let target = store.project;
+    if (selection?.type === 'node') target = findNode(store.project, selection.id) ?? store.project;
+    else if (selection?.type === 'link') target = findLink(store.project, selection.id) ?? store.project;
+    applyPath(target, path, value);
+    if (path === 'type') store.inspectorDirty = true;
     store.results = null;
     store.dirty = true;
     store.emit();
@@ -292,11 +296,11 @@ function defaultsForKind(kind) {
     case 'clapet':
       return { valve: { kv: 60, opening: 100, characteristic: 'lineaire' } };
     case 'chaudiere':
-      return { exchanger: { duty: 24000, designFlow: 2, designDrop: 8000 } };
+      return { exchanger: { duty: 24000, designFlow: 2, designDrop: 8000, variant: 'gaz' } };
     case 'echangeur':
       return { exchanger: { duty: 20000, designFlow: 2, designDrop: 15000 } };
     case 'terminal':
-      return { terminal: { designFlow: 0.6, designDrop: 3000, duty: -5000, balancingKv: null } };
+      return { terminal: { designFlow: 0.6, designDrop: 3000, duty: -5000, balancingKv: null, variant: 'radiateur' } };
     default:
       return { loss: { k: 2.5 } };
   }
@@ -315,13 +319,33 @@ function applyPath(project, path, value) {
   target[segments[segments.length - 1]] = value;
 }
 
-function handleSpecialPath(project, path, value) {
+function handleSpecialPath(target, path, value) {
   if (path === 'settings.fluid') {
-    project.settings.fluid = { ...project.settings.fluid, id: value };
+    target.settings.fluid = { ...target.settings.fluid, id: value };
     return true;
   }
   if (path === '__supportMode') {
     store.setMode('support', value);
+    return true;
+  }
+  if (path === 'exchanger.variant') {
+    const variant = BOILER_VARIANTS.find((entry) => entry.value === value);
+    if (variant && target.exchanger) {
+      target.exchanger.variant = variant.value;
+      target.exchanger.efficiency = variant.efficiency;
+      store.inspectorDirty = true;
+    }
+    return true;
+  }
+  if (path === 'terminal.variant') {
+    const variant = EMITTER_VARIANTS.find((entry) => entry.value === value);
+    if (variant && target.terminal) {
+      target.terminal.variant = variant.value;
+      target.terminal.designFlow = variant.designFlow;
+      target.terminal.designDrop = variant.designDrop;
+      target.terminal.duty = variant.duty;
+      store.inspectorDirty = true;
+    }
     return true;
   }
   return false;
@@ -395,6 +419,7 @@ function renderTabs() {
   for (const tab of tabs) tab.classList.toggle('active', tab.dataset.tab === store.tab);
   if (store.tab === 'diagnostic') elements.tabPanel.innerHTML = renderDiagnostics(store);
   else if (store.tab === 'results') elements.tabPanel.innerHTML = renderResults(store);
+  else if (store.tab === 'help') elements.tabPanel.innerHTML = renderHelp(store);
   else elements.tabPanel.innerHTML = renderCalculationNote(store);
 }
 
@@ -738,3 +763,5 @@ renderPalette();
 render();
 canvasView.fitToProject();
 elements.unitSelect.value = store.unitSystem;
+
+export { store, actions, elements };

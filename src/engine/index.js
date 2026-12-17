@@ -4,7 +4,7 @@ import { solveFrame } from '../stress/frame.js';
 import { solveB313 } from '../stress/b313.js';
 import { runDiagnostics } from '../diagnostics/rules.js';
 import { fluidProperties } from '../core/fluids.js';
-import { totalPipeLength } from '../model/network.js';
+import { totalPipeLength, boilerVariantOf, boilerEfficiencyOf } from '../model/network.js';
 
 const COUPLING_ITERATIONS = 2;
 
@@ -108,6 +108,24 @@ function buildSummary({ project, hydraulic, thermal, stress, diagnostics, fluidD
     : 0;
   const pumpPower = pumpEntries.reduce((sum, entry) => sum + (entry.shaftPower ?? 0), 0);
 
+  const generators = [];
+  for (const link of project.links) {
+    if (link.kind !== 'chaudiere') continue;
+    const variant = boilerVariantOf(link);
+    const duty = Number(link.exchanger?.duty) || 0;
+    const efficiency = boilerEfficiencyOf(link);
+    generators.push({
+      id: link.id,
+      name: link.name,
+      variant: variant.label,
+      duty,
+      efficiency,
+      efficiencyLabel: variant.efficiencyLabel,
+      energyLabel: variant.energyLabel,
+      energyPower: duty > 0 && efficiency > 0 ? duty / efficiency : 0,
+    });
+  }
+
   return {
     status: diagnostics.status,
     standard: project.meta.standard,
@@ -116,6 +134,7 @@ function buildSummary({ project, hydraulic, thermal, stress, diagnostics, fluidD
     maxVelocity,
     totalShaftPower: pumpPower,
     pumps: pumpEntries,
+    generators,
     terminals,
     heatLoss: thermal?.totalHeatLoss ?? 0,
     heatGain: thermal?.totalHeatGain ?? 0,
